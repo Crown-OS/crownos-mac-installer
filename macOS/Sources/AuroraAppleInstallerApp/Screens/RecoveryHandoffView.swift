@@ -20,6 +20,11 @@ struct RecoveryHandoffView: View {
     return restoredGuide == .generic ? device.powerButtonGuide : restoredGuide
   }
 
+  // Names the preparation: shutting down any other way leaves Recovery unready.
+  private var shutdownLabel: String {
+    shutdownConfirmed ? "Prepare and Shut Down Now" : "Prepare and Shut Down"
+  }
+
   var body: some View {
     InstallerPageLayout {
       InstallerMasthead(distribution: selection.distribution, device: device)
@@ -43,7 +48,7 @@ struct RecoveryHandoffView: View {
             }.frame(width: 242, height: 160)
           }
           VStack(alignment: .leading, spacing: Space.l) {
-            step(1, "Shut down your Mac.")
+            step(1, "Click Prepare and Shut Down.")
             step(2, guide.holdInstruction)
             step(3, "Choose “\(volumeName)”, then Finish Installation.")
           }
@@ -65,7 +70,7 @@ struct RecoveryHandoffView: View {
         NativeSpinner().controlSize(.small)
           .frame(width: 16, height: 16).opacity(busy ? 1 : 0)
           .accessibilityHidden(!busy).accessibilityLabel("Preparing to shut down")
-        Button(shutdownConfirmed ? "Shut down now" : "Shut down", action: shutDown)
+        Button(shutdownLabel, action: shutDown)
           .auroraPrimaryButton().disabled(busy)
       }
     }
