@@ -445,7 +445,9 @@ enum RecoveryActions {
               { text, context in
                 guard let text, let context else { return }
                 let chunk = String(cString: text)
-                let box = Unmanaged<AuthorizedOutputBuffer>.fromOpaque(context).takeUnretainedValue()
+                let box = Unmanaged<AuthorizedOutputBuffer>
+                  .fromOpaque(context)
+                  .takeUnretainedValue()
                 box.log.output(chunk)
                 box.output += chunk
               }, context)

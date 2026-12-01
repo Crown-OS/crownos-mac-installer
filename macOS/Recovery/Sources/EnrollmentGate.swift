@@ -117,7 +117,9 @@ enum RecoveryBootPolicyAuthorization {
   ) throws {
     do {
       try authorize()
-    } catch let error as CommandFailure where isPairingFailure(status: error.status, output: error.output) {
+    } catch let error as CommandFailure
+      where isPairingFailure(status: error.status, output: error.output)
+    {
       if try !isTargetDefault() {
         try selectTarget()
       }
