@@ -73,7 +73,8 @@
       return options
     }
 
-    private static func requireOption(_ options: [String: String], _ name: String) throws -> String {
+    private static func requireOption(_ options: [String: String], _ name: String) throws -> String
+    {
       guard let value = options[name], !value.isEmpty else {
         throw UsageError("missing required option '--\(name)'")
       }

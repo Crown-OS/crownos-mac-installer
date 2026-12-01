@@ -117,7 +117,8 @@
       let sharedBytes = Data("shared-wifi-payload".utf8)
       let otherBytes = Data("other-controller-payload".utf8)
       let archives = try FirmwarePackageBuilder.build([
-        FirmwarePackageInput(name: "asmedia/asm2214a-apple.bin", bytes: otherBytes, source: "stub:kernel"),
+        FirmwarePackageInput(
+          name: "asmedia/asm2214a-apple.bin", bytes: otherBytes, source: "stub:kernel"),
         FirmwarePackageInput(name: "brcm/a.bin", bytes: sharedBytes, source: "ipsw:25G83"),
         FirmwarePackageInput(name: "brcm/b.bin", bytes: sharedBytes, source: "ipsw:25G83"),
       ])
