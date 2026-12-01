@@ -1,0 +1,167 @@
+name: Track Aura tip
+
+# Resolves aurora-silicon/aura main tip, builds Stage 1 to verify it fits under
+# the recorded iBoot size limits, updates the `aura` submodule and
+# macOS/test/conformance/fixtures/constraints.json, and opens or updates a PR.
+#
+# Live PR creation on schedule requires repo variable TRACK_AURA=true.
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Build and verify only; do not push branch or open PR
+        type: boolean
+        default: true
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/track-aura.yml
+      - macOS/scripts/track_aura.py
+      - macOS/scripts/tests/test_track_aura.py
+      - aura
+      - macOS/test/conformance/fixtures/constraints.json
+
+permissions: {}
+
+concurrency:
+  group: track-aura-${{ github.event_name == 'pull_request' && format('pr{0}', github.event.pull_request.number) || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Verify Aura size record
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Check Aura submodule record and tracker unit tests
+        run: |
+          set -euo pipefail
+          python3 macOS/scripts/track_aura.py check
+          python3 -m unittest macOS/scripts/tests/test_track_aura.py
+          python3 -m unittest discover -s macOS/test/conformance -p 'test_*.py'
+
+  track:
+    name: Track Aura main tip
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main
+          persist-credentials: true
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - id: resolve
+        name: Resolve aurora-silicon/aura main tip
+        run: |
+          set -euo pipefail
+          python3 macOS/scripts/track_aura.py resolve-tip | tee "$RUNNER_TEMP/tip.env"
+          cat "$RUNNER_TEMP/tip.env" >> "$GITHUB_OUTPUT"
+      - name: Check live mode
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          ENABLED: ${{ vars.TRACK_AURA }}
+        run: |
+          live=false
+          if [[ $GITHUB_REF == refs/heads/main ]]; then
+            case $EVENT in
+              schedule) [[ $ENABLED != true ]] || live=true ;;
+              workflow_dispatch) [[ $DRY_RUN != false ]] || live=true ;;
+            esac
+          fi
+          echo "live=$live" >> "$GITHUB_OUTPUT"
+          echo "Mode: $([[ $live == true ]] && echo live || echo 'dry run')" >> "$GITHUB_STEP_SUMMARY"
+      - name: Checkout Aura at tip
+        if: steps.resolve.outputs.needs_update == 'true'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: aurora-silicon/aura
+          ref: ${{ steps.resolve.outputs.tip }}
+          path: aura-src
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install aarch64 cross-toolchain and Rust target
+        if: steps.resolve.outputs.needs_update == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y clang lld llvm make
+          rustup target install aarch64-unknown-none-softfloat
+      - name: Build raw Stage 1 and record measured size
+        id: build
+        if: steps.resolve.outputs.needs_update == 'true'
+        env:
+          TIP: ${{ steps.resolve.outputs.tip }}
+        run: |
+          set -euo pipefail
+          make -C aura-src -j"$(nproc)" RELEASE=1 CHAINLOADING=1 USE_CLANG=1 BUILTIN_LOGO=aurora BUILDSTD=1 build/aura.bin
+          clang_ver=$(clang --version | head -1)
+          rustc_ver=$(rustc --version)
+          note="built $(date -u +%Y-%m-%d) by track-aura workflow (run ${GITHUB_RUN_ID}) with RELEASE=1 CHAINLOADING=1 USE_CLANG=1 BUILTIN_LOGO=aurora BUILDSTD=1 (${clang_ver}; ${rustc_ver})"
+          python3 macOS/scripts/track_aura.py apply \
+            --target-commit "$TIP" \
+            --stage1-bin aura-src/build/aura.bin \
+            --evidence-note "$note" \
+            --update-gitlink | tee "$RUNNER_TEMP/apply.json"
+          python3 macOS/scripts/track_aura.py check
+          python3 -m unittest discover -s macOS/test/conformance -p 'test_*.py'
+          marker=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["marker"])' "$RUNNER_TEMP/apply.json")
+          bytes=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["bytes"])' "$RUNNER_TEMP/apply.json")
+          sha=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha256"])' "$RUNNER_TEMP/apply.json")
+          echo "marker=$marker" >> "$GITHUB_OUTPUT"
+          echo "bytes=$bytes" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+      - name: Push branch and open or update PR
+        if: steps.resolve.outputs.needs_update == 'true' && steps.mode.outputs.live == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TIP: ${{ steps.resolve.outputs.tip }}
+          CURRENT: ${{ steps.resolve.outputs.current }}
+          MARKER: ${{ steps.build.outputs.marker }}
+          BYTES: ${{ steps.build.outputs.bytes }}
+          SHA256: ${{ steps.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          short="${TIP:0:8}"
+          branch="chore/track-aura-tip"
+          git config user.name "aurora-tracker"
+          git config user.email "noreply@aurora-silicon.invalid"
+          git checkout -B "$branch"
+          git add macOS/test/conformance/fixtures/constraints.json
+          git commit -m "Track Aura ${MARKER} (${short})"
+          git push --force-with-lease origin "$branch"
+          title="Track Aura ${MARKER} (${short})"
+          body=$(cat <<EOF
+          **What:** Advance the \`aura\` submodule from \`${CURRENT:0:8}\` to \`${short}\` (\`${MARKER}\`) and record its measured raw Stage 1 size (${BYTES} bytes, SHA-256 \`${SHA256}\`) in \`macOS/test/conformance/fixtures/constraints.json\`.
+
+          Tested: built \`build/aura.bin\` from \`aurora-silicon/aura@${short}\` in \`track-aura\` run ${GITHUB_RUN_ID} with \`RELEASE=1 CHAINLOADING=1 USE_CLANG=1 BUILTIN_LOGO=aurora BUILDSTD=1\`; \`track_aura.py check\` and conformance unit tests pass.
+
+          Risk: two-way (revert restores \`${CURRENT:0:8}\`) · installer Stage 1 submodule and conformance size table; full Installer conformance and Native checks run on this PR.
+          EOF
+          )
+          existing=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [[ -n "$existing" ]]; then
+            gh pr edit "$existing" --title "$title" --body "$body"
+          else
+            gh pr create --base main --head "$branch" --title "$title" --body "$body"
+          fi
