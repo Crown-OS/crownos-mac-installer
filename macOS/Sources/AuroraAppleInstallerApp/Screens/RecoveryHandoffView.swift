@@ -51,14 +51,15 @@ struct RecoveryHandoffView: View {
             step(1, "Click Prepare and Shut Down.")
             step(2, guide.holdInstruction)
             step(3, "Choose “\(volumeName)”, then Finish Installation.")
+            step(
+              4, "If Recovery asks for a disk, choose macOS, then enter the Mac owner’s password."
+            )
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
         CautionCallout(text: "Don’t restart normally yet. Unfinished setup can cause a boot loop.")
-        Text(
-          "Have the Mac owner’s macOS password ready. You’ll create your recovery account in Recovery."
-        )
-        .font(InstallerTheme.detail).foregroundStyle(InstallerTheme.secondaryText)
+        Text("You’ll create your recovery account in Recovery.")
+          .font(InstallerTheme.detail).foregroundStyle(InstallerTheme.secondaryText)
       }.font(InstallerTheme.body)
     } actions: {
       HStack(spacing: Space.m) {
