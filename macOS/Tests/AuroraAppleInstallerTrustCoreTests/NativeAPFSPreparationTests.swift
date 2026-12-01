@@ -82,15 +82,15 @@
 
     func testDuplicateStubLabelIsDisambiguatedBeforeCreatingAPFSContainer() throws {
       XCTAssertEqual(
-        NativeAPFSPreparation.uniqueStubLabel(
+        NativeAPFSExecution.uniqueStubLabel(
           base: "Aurora Fedora Remix", existingNames: ["Macintosh HD"]),
         "Aurora Fedora Remix")
       XCTAssertEqual(
-        NativeAPFSPreparation.uniqueStubLabel(
+        NativeAPFSExecution.uniqueStubLabel(
           base: "Aurora Fedora Remix", existingNames: ["aurora fedora remix"]),
         "Aurora Fedora Remix 2")
       XCTAssertEqual(
-        NativeAPFSPreparation.uniqueStubLabel(
+        NativeAPFSExecution.uniqueStubLabel(
           base: "Aurora Fedora Remix",
           existingNames: ["Aurora Fedora Remix", "Aurora Fedora Remix 2 - Data"]),
         "Aurora Fedora Remix 3")
