@@ -66,17 +66,17 @@ Recovery then opens on Update startup software instead of Restore. Update runs s
 
 ## Manual 1TR enrollment
 
-Before shutting down into paired 1TR, the macOS installer selects the new Aurora stub volume as the default startup disk so that holding Touch ID / Power opens the stub's paired Recovery environment. If the Mac is restarted normally instead of shut down, or if another volume was left selected as the default startup disk, `bputil -n -v <volume-group>` can fail with a pairing error (`pairing (17)` / `Not Paired`).
+Before shutting down into paired 1TR, the macOS installer selects the new Aurora stub volume as the default startup disk so that holding Touch ID / Power opens the stub's paired Recovery environment. If the Mac is restarted normally instead of shut down, or if another volume was left selected as the default startup disk, `bputil -nc -v <volume-group>` can fail with a pairing error (`pairing (17)` / `Not Paired`).
 
 Both initial setup and `Update Boot Loader…` handle that automatically: if the first `bputil` call fails with a pairing error, Recovery runs `bless --setBoot --mount <stub>` to select the target stub volume and retries `bputil` once. If you ever need to enroll Stage 1 manually from paired 1TR Terminal (for example, after an interrupted handoff), select the stub volume first and then apply permissive security and enroll the staged Mach-O boot object:
 
 ```sh
 bless --setBoot --mount "/Volumes/<stub>"
-bputil -n -v <stub-volume-group-uuid>
-kmutil configure-boot -v "/Volumes/<stub>" -c <stage1.macho> --raw --entry-point 2048 --lowest-virtual-address 0
+bputil -nc -v <stub-volume-group-uuid>
+kmutil configure-boot -c <stage1.macho> -v "/Volumes/<stub>"
 ```
 
-Reboot normally once `kmutil configure-boot` completes. If `bputil` still reports a pairing error after `bless --setBoot`, shut down completely and re-enter 1TR via Startup Options by holding the power button and selecting the Aurora stub's Options icon so iBoot pairs 1TR with the stub.
+On M4 and later chips (padded execute-window Mach-O), append `--compress` to `kmutil configure-boot`. Do not pass `--raw` with a `.macho` boot object. Reboot normally once `kmutil configure-boot` completes. If `bputil` still reports a pairing error after `bless --setBoot`, shut down completely and re-enter 1TR via Startup Options by holding the power button and selecting the Aurora stub's Options icon so iBoot pairs 1TR with the stub.
 
 ## Removing macOS
 
