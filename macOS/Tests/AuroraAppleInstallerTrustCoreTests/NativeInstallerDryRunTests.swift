@@ -194,6 +194,39 @@
       XCTAssertNotNil(older["firmware_error"])
     }
 
+    func testJ873gPlansThePinnedMacOS272StubAndAsksOlderMacOSToUpdate() async throws {
+      let result = try await run(
+        machine(
+          device: "apple,j873g", chip: 0x8152, macOS: "27.2", boot: "mBoot-20457.41.3",
+          recovery: "26.2.123.0.0,0"))
+      XCTAssertEqual(result["supported"] as? Bool, true)
+      let firmware = try XCTUnwrap(result["firmware"] as? [String: Any])
+      XCTAssertEqual(firmware["version"] as? String, "27.2")
+      XCTAssertEqual(
+        (firmware["source_url"] as? String)?.hasSuffix("UniversalMac_27.2_26B123_Restore.ipsw"),
+        true)
+      XCTAssertEqual(firmware["stub_bytes"] as? UInt64, 5_999_951_872)
+      XCTAssertEqual(result["inspection_stub_bytes"] as? UInt64, 5_999_951_872)
+      // M6 CPUs run Stage 1 inside the execute window.
+      XCTAssertEqual(result["uses_execute_window"] as? Bool, true)
+      let candidates = try XCTUnwrap(result["candidates"] as? [[String: Any]])
+      let free = try XCTUnwrap(candidates.first { $0["kind"] as? String == "free" })
+      let plan = try XCTUnwrap(free["plan"] as? [String: Any])
+      XCTAssertEqual(plan["stub_bytes"] as? UInt64, 5_999_951_872)
+      XCTAssertEqual(
+        plan["required_human_steps"] as? [String],
+        ["enterOneTrueRecovery", "authenticateMachineOwner"])
+      XCTAssertEqual(result["one_true_recovery_boot_policy"] as? [String], ["-nc"])
+      // On macOS 27.0 it is asked to update macOS first, not given the 27.0 stub.
+      let older = try await run(
+        machine(
+          device: "apple,j873g", chip: 0x8152, macOS: "27.0", boot: "mBoot-20457.1.29",
+          recovery: "26.1.428.0.0,0"))
+      XCTAssertEqual(older["supported"] as? Bool, true)
+      XCTAssertNil(older["firmware"])
+      XCTAssertNotNil(older["firmware_error"])
+    }
+
     func testNeoUsesTheLargeStubAndCustomBootArguments() async throws {
       let result = try await run(
         machine(device: "apple,j700", chip: 0x8140, macOS: "26.6.2", boot: "mBoot-18000.161.10"))
