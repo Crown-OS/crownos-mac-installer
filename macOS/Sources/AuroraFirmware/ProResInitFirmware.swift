@@ -116,7 +116,7 @@ public enum ProResInitFirmware {
   /// The APRI container for `kernel` (an unwrapped kernel collection or a
   /// thin AppleProResHW image) for `chipID`, or nil when it has no matching
   /// ProRes engine.
-  public static func extract(from kernel: Data, chipID: UInt64 = UInt64(Self.soc)) throws -> Data? {
+  public static func extract(from kernel: Data, chipID: UInt64 = 0x6041) throws -> Data? {
     guard let profile = profile(forChipID: chipID) else { return nil }
     let bytes = [UInt8](kernel)
     guard let image = try appleProResHW(bytes) else { return nil }
