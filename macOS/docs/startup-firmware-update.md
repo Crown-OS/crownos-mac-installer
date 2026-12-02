@@ -16,7 +16,7 @@ macOS 27.2 (26B123) and 27.2.1 (26B131) report the same iBoot version, `mBoot-20
 
 The 25G83 entry (`UniversalMac_26.6.2_25G83_Restore.ipsw`, 19,772,231,540 bytes) sits right after 14.8.3 for qualified J613 (13-inch M3 MacBook Air) installs on macOS 26.6.2 or later (`minimumBoot` `mBoot-18000.161.10`, `minimumRecovery` `25.7.83.0.0,0`). A J613 below macOS 26.6.2 keeps 14.8.3, and the 15-inch M3 MacBook Air (J615) stays on 14.8.3.
 
-The 26B123 entry (`UniversalMac_27.2_26B123_Restore.ipsw`, 25,595,669,503 bytes) is last in the list. Selection keeps the last compatible entry, so a board listed in it takes 26B123 whenever its macOS is 27.2 or later (`minimumBoot` `mBoot-20457.41.3`, `minimumRecovery` `26.2.123.0.0,0`). A Mac below macOS 27.2 keeps its older entry rather than being told to update. Qualified M1 MacBook Air (J313) installs on macOS 27.2 or later select 26B123, while J313 hosts below 27.2 keep 13.5.
+The 26B123 entry (`UniversalMac_27.2_26B123_Restore.ipsw`, 25,595,669,503 bytes) is last in the list. Selection keeps the last compatible entry, so a board listed in it takes 26B123 whenever its macOS is 27.2 or later (`minimumBoot` `mBoot-20457.41.3`, `minimumRecovery` `26.2.123.0.0,0`). A Mac below macOS 27.2 keeps its older entry rather than being told to update. Qualified M1 Mac mini (J274) and M1 MacBook Air (J313) installs on macOS 27.2 or later select 26B123, while J274 and J313 hosts below 27.2 keep 13.5.
 
 ### Which boards
 
