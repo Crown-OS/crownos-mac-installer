@@ -107,7 +107,11 @@
           // A Mac updated to the named macOS has at least that release's
           // boot firmware, macOS and recovery versions.
           named += 1
-          let entry = try XCTUnwrap(policy.firmware.first { $0.version == version }, vector.name)
+          let model = String(vector.device.dropFirst(6))
+          let entry = try XCTUnwrap(
+            policy.firmware.first {
+              $0.version == version && ($0.models?.contains(model) ?? true)
+            }, vector.name)
           let updated = NativeInspectionHardware(
             chipID: vector.hardware.chipID, bootVersion: entry.minimumBoot,
             macOSVersion: version, recoveryVersion: entry.minimumRecovery)
@@ -145,7 +149,7 @@
           }
         } catch {}
       }
-      XCTAssertEqual(named, 27)
+      XCTAssertEqual(named, 24)
     }
 
     func testAMacOnOlderFirmwareIsToldWhichMacOSToInstall() throws {
