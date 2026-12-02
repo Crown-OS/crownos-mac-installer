@@ -247,6 +247,51 @@
           XCTAssertEqual(
             error as? NativeFirmwareSelectionError, .macOSUpdateRequired(version: "13.5"), board)
         }
+        // A signed Reset payload whose supported_fw lists only 13.5 still
+        // admits preserved Reset at 13.5 on both 27.2 and pre-27.2 hosts.
+        let legacyOnlyMetadata = try NativeInstallationMetadata(
+          data: JSONSerialization.data(withJSONObject: [
+            "os_list": [
+              [
+                "omarchy_target": "apple-silicon-full-os", "default_os_name": "Fixture",
+                "partitions": [["size": "1GiB"]], "supported_fw": ["13.5"],
+              ]
+            ]
+          ]))
+        for hardware in [
+          current,
+          NativeInspectionHardware(
+            chipID: 0x8112, bootVersion: "mBoot-18000.161.10", macOSVersion: "26.6.2",
+            recoveryVersion: "25.7.83.0.0,0"),
+        ] {
+          let preservedLegacy = try NativeFirmwareSelection.chooseForPreservedInstall(
+            deviceIdentifier: device,
+            facts: .init(deviceIdentifier: device, hardware: hardware),
+            metadata: legacyOnlyMetadata, policy: sealed)
+          XCTAssertEqual(preservedLegacy.version, "13.5", board)
+          XCTAssertEqual(preservedLegacy.stubBytes, 2_499_805_184, board)
+          XCTAssertEqual(
+            try sealed.stubBytes(device, hardware: hardware, metadata: legacyOnlyMetadata),
+            preservedLegacy.stubBytes, board)
+        }
+        let unsupportedMetadata = try NativeInstallationMetadata(
+          data: JSONSerialization.data(withJSONObject: [
+            "os_list": [
+              [
+                "omarchy_target": "apple-silicon-full-os", "default_os_name": "Fixture",
+                "partitions": [["size": "1GiB"]], "supported_fw": ["12.0"],
+              ]
+            ]
+          ]))
+        XCTAssertThrowsError(
+          try NativeFirmwareSelection.chooseForPreservedInstall(
+            deviceIdentifier: device, facts: .init(deviceIdentifier: device, hardware: current),
+            metadata: unsupportedMetadata, policy: sealed),
+          board
+        ) { error in
+          XCTAssertEqual(
+            error as? NativeFirmwareSelectionError, .noCompatibleFirmware, board)
+        }
       }
     }
 

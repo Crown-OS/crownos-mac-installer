@@ -267,7 +267,10 @@
       do {
         return try choose(
           deviceIdentifier: deviceIdentifier, facts: facts, metadata: metadata, policy: policy)
-      } catch NativeFirmwareSelectionError.macOSUpdateRequired {
+      } catch NativeFirmwareSelectionError.macOSUpdateRequired,
+        NativeFirmwareSelectionError.noCompatibleFirmware,
+        NativeFirmwareSelectionError.firmwareBelowRelease
+      {
         return try choose(
           deviceIdentifier: deviceIdentifier, facts: facts, metadata: metadata, policy: policy,
           enforceDeviceMinimum: false)
