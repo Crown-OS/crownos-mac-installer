@@ -119,7 +119,7 @@
           },
           "j413": {
             "expert": false,
-            "minimum": "12.4"
+            "minimum": "27.2"
           },
           "j414c": {
             "expert": false,
@@ -131,7 +131,7 @@
           },
           "j415": {
             "expert": false,
-            "minimum": "13.4"
+            "minimum": "27.2"
           },
           "j416c": {
             "expert": false,
@@ -159,7 +159,7 @@
           },
           "j473": {
             "expert": false,
-            "minimum": "13.2"
+            "minimum": "27.2"
           },
           "j474s": {
             "expert": false,
@@ -175,7 +175,7 @@
           },
           "j493": {
             "expert": false,
-            "minimum": "12.4"
+            "minimum": "27.2"
           },
           "j504": {
             "expert": false,
@@ -481,6 +481,10 @@
             "minimumRecovery": "26.2.123.0.0,0",
             "models": [
               "j313",
+              "j413",
+              "j415",
+              "j473",
+              "j493",
               "j516s",
               "j616c",
               "j704",
