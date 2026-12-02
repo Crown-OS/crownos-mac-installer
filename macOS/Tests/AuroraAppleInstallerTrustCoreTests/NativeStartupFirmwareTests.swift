@@ -195,6 +195,61 @@
       }
     }
 
+    func testPreservedInstallKeepsExisting135AdmissionBelowMacOS272() throws {
+      let sealed = try NativeInspectionPolicy.sealed()
+      let metadata = try NativeInstallationMetadata(
+        data: JSONSerialization.data(withJSONObject: [
+          "os_list": [
+            [
+              "omarchy_target": "apple-silicon-full-os", "default_os_name": "Fixture",
+              "partitions": [["size": "1GiB"]],
+            ]
+          ]
+        ]))
+      for board in ["j413", "j473"] {
+        let device = "apple," + board
+        for (boot, macOS, recovery) in [
+          ("iBoot-8422.141.2", "13.5", "22.7.74.0.0,0"),
+          ("mBoot-18000.161.10", "26.6.2", "25.7.83.0.0,0"),
+          ("mBoot-20457.41.3", "27.1", "26.2.123.0.0,0"),
+        ] {
+          let older = NativeInspectionHardware(
+            chipID: 0x8112, bootVersion: boot, macOSVersion: macOS, recoveryVersion: recovery)
+          let preserved = try NativeFirmwareSelection.chooseForPreservedInstall(
+            deviceIdentifier: device, facts: .init(deviceIdentifier: device, hardware: older),
+            metadata: metadata, policy: sealed)
+          XCTAssertEqual(preserved.version, "13.5", "\(board) \(macOS)")
+          XCTAssertEqual(preserved.stubBytes, 2_499_805_184, "\(board) \(macOS)")
+          XCTAssertEqual(
+            try sealed.stubBytes(device, hardware: older, metadata: metadata),
+            preserved.stubBytes, "\(board) \(macOS)")
+        }
+        let current = NativeInspectionHardware(
+          chipID: 0x8112, bootVersion: "mBoot-20457.41.3", macOSVersion: "27.2",
+          recoveryVersion: "26.2.123.0.0,0")
+        let preserved272 = try NativeFirmwareSelection.chooseForPreservedInstall(
+          deviceIdentifier: device, facts: .init(deviceIdentifier: device, hardware: current),
+          metadata: metadata, policy: sealed)
+        XCTAssertEqual(preserved272.version, "27.2", board)
+        XCTAssertEqual(preserved272.stubBytes, 5_999_951_872, board)
+        XCTAssertEqual(
+          try sealed.stubBytes(device, hardware: current, metadata: metadata),
+          preserved272.stubBytes, board)
+        let tooOld = NativeInspectionHardware(
+          chipID: 0x8112, bootVersion: "iBoot-7459.101.2", macOSVersion: "12.0",
+          recoveryVersion: "21.1.0.0.0,0")
+        XCTAssertThrowsError(
+          try NativeFirmwareSelection.chooseForPreservedInstall(
+            deviceIdentifier: device, facts: .init(deviceIdentifier: device, hardware: tooOld),
+            metadata: metadata, policy: sealed),
+          board
+        ) { error in
+          XCTAssertEqual(
+            error as? NativeFirmwareSelectionError, .macOSUpdateRequired(version: "13.5"), board)
+        }
+      }
+    }
+
     func testBootFirmwareComparesByNumberWhateverTheLoaderIsCalled() throws {
       typealias V = NativeInspectionPolicy.Version
       XCTAssertTrue(try V.bootAtLeast("iBoot-20457.41.3", "mBoot-20457.41.3"))
