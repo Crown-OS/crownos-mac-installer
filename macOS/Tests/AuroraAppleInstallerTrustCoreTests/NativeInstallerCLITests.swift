@@ -132,15 +132,17 @@
       XCTAssertEqual(parsedWithSource["brcm/a.bin"], sharedBytes)
       XCTAssertEqual(parsedWithSource["brcm/b.bin"], sharedBytes)
 
-      // Also works with plain 4-field FILE / 3-field LINK manifests.
+      // Also works with plain 4-field FILE / 3-field LINK manifests and zero-size regular files.
       let plainArchives = try FirmwarePackageBuilder.build([
         FirmwarePackageInput(name: "brcm/a.bin", bytes: sharedBytes),
         FirmwarePackageInput(name: "brcm/b.bin", bytes: sharedBytes),
+        FirmwarePackageInput(name: "empty.bin", bytes: Data()),
       ])
       let plainManifest = try XCTUnwrap(String(data: plainArchives.manifest, encoding: .utf8))
       let parsedPlain = try NativeInstallerCLI.parseBasePackage(
         cpioData: plainArchives.cpio, manifestText: plainManifest)
       XCTAssertEqual(parsedPlain["brcm/b.bin"], sharedBytes)
+      XCTAssertEqual(parsedPlain["empty.bin"], Data())
 
       // Rejects tampered digest.
       let tampered = plainManifest.replacingOccurrences(of: "SHA256 ", with: "SHA256 deadbeef")

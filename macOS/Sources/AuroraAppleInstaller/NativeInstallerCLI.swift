@@ -250,7 +250,7 @@
         guard dataStart + size <= data.count else {
           throw ExecutionError("truncated cpio entry '\(name)'")
         }
-        if mode & 0o170000 == 0o100000, size > 0 {
+        if mode & 0o170000 == 0o100000 {
           out[name] = Data(data[dataStart..<(dataStart + size)])
         }
         offset = (dataStart + size + 3) & ~3
