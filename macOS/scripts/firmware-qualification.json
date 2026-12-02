@@ -183,6 +183,16 @@
           },
           "qualification": "not_hardware_qualified"
         },
+        "j873g": {
+          "device_tree": "arch/arm64/boot/dts/apple/t8152-j873g.dts",
+          "evidence": "https://github.com/aurora-silicon/linux/blob/1e40fbcbaecc9e7f7c38d5b6d0b11fa1da8c3206/arch/arm64/boot/dts/apple/t8152-j873g.dts",
+          "manifest_identity": {
+            "device_class": "j873gap",
+            "chip_id": "0x8152",
+            "board_id": "0x24"
+          },
+          "qualification": "not_hardware_qualified"
+        },
         "j873s": {
           "device_tree": "arch/arm64/boot/dts/apple/t6050-j873s.dts",
           "evidence": "https://github.com/aurora-silicon/linux/blob/677be395b9d2e15d98696107ebf88191f08efbf9/arch/arm64/boot/dts/apple/t6050-j873s.dts",

@@ -77,18 +77,6 @@
    }
   },
   {
-   "build": "26A428",
-   "url": "https://updates.cdn-apple.com/2026FallFCS/afcfc88e-bbe6-44bf-a5da-07c56eebc06c/UniversalMac_27.0_26A428_Restore.ipsw",
-   "manifest_sha256": "22949db91be2ddd0009a0047ceba37336452b76af3ff915f496d842b85cce6a7",
-   "identities": {
-    "j873g": {
-     "chip_id": "0x8152",
-     "n1_images": 1,
-     "n1_ticket": true
-    }
-   }
-  },
-  {
    "build": "26B7124",
    "url": "https://updates.cdn-apple.com/2026FallFCS/04f50f4e-1485-4efb-bd81-f3d743fdff4a/UniversalMac_27.2_26B7124_Restore.ipsw",
    "manifest_sha256": "dae2da742c988127b02cd5273c0ac070d89779bb738fb7331dfef5a9874fc6e3",
@@ -469,6 +457,11 @@
     },
     "j815": {
      "chip_id": "0x8142",
+     "n1_images": 1,
+     "n1_ticket": true
+    },
+    "j873g": {
+     "chip_id": "0x8152",
      "n1_images": 1,
      "n1_ticket": true
     },

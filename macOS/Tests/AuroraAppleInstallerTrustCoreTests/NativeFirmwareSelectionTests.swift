@@ -253,8 +253,22 @@
             selection.sourceURL.lastPathComponent, "UniversalMac_27.2_26B7124_Restore.ipsw", device)
         }
       }
-      // The 27.2 entry is theirs alone: the M6 Mac mini keeps its 27.0 stub.
-      XCTAssertEqual(try choose("apple,j873g", m6).version, "27.0")
+      // The 26B7124 entry is theirs alone: the M6 Mac mini takes the pinned universal
+      // 27.2 (26B123) stub, and is asked to update below macOS 27.2.
+      let m6on272 = NativeInspectionHardware(
+        chipID: 0x8152, bootVersion: "mBoot-20457.41.3", macOSVersion: "27.2",
+        recoveryVersion: "26.2.123.0.0,0")
+      let j873gSelection = try choose("apple,j873g", m6on272)
+      XCTAssertEqual(j873gSelection.version, "27.2")
+      XCTAssertEqual(
+        j873gSelection.sourceURL.lastPathComponent, "UniversalMac_27.2_26B123_Restore.ipsw")
+      let m6on270 = NativeInspectionHardware(
+        chipID: 0x8152, bootVersion: "mBoot-20457.1.29", macOSVersion: "27.0",
+        recoveryVersion: "26.1.428.0.0,0")
+      XCTAssertThrowsError(try choose("apple,j873g", m6on270)) { error in
+        XCTAssertEqual(
+          error as? NativeFirmwareSelectionError, .macOSUpdateRequired(version: "27.2"))
+      }
       // The 14-inch M5 MacBook Pro (J704) and both M5 MacBook Airs (J813, J815)
       // run only on the pinned macOS 27.2 stub: on 26.6.2 they are asked to
       // update macOS first.

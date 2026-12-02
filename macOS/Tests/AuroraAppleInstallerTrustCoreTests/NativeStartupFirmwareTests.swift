@@ -63,7 +63,7 @@
         entry.models,
         [
           "j274", "j313", "j413", "j415", "j473", "j493", "j516s", "j616c", "j704", "j714c",
-          "j714s", "j716c", "j716s", "j775c", "j775d", "j813", "j815", "j873s",
+          "j714s", "j716c", "j716s", "j775c", "j775d", "j813", "j815", "j873g", "j873s",
         ])
       // It is last, so it wins wherever a board qualifies for it.
       XCTAssertEqual(sealed.firmware.last?.pin?.build, Self.build)
@@ -519,6 +519,34 @@
         recoveryVersion: "26.2.123.0.0,0")
       for device in ["apple,j614c", "apple,j575c"] {
         XCTAssertEqual(try choose(device, m4Max272, policy: sealed).version, "26.6.2", device)
+      }
+    }
+
+    func testJ873gTakesTheSealedPinAndIsAskedToUpdateBelow272() throws {
+      let sealed = try NativeInspectionPolicy.sealed()
+      for macOS in ["27.2", "27.2.1"] {
+        let j873g = NativeInspectionHardware(
+          chipID: 0x8152, bootVersion: "mBoot-20457.41.3", macOSVersion: macOS,
+          recoveryVersion: "26.2.123.0.0,0")
+        XCTAssertTrue(sealed.supports("apple,j873g", hardware: j873g), macOS)
+        let selection = try choose("apple,j873g", j873g, policy: sealed)
+        XCTAssertEqual(selection.version, "27.2", macOS)
+        XCTAssertEqual(selection.pin?.build, Self.build, macOS)
+        XCTAssertEqual(selection.stubBytes, 5_999_951_872, macOS)
+      }
+      // Below macOS 27.2 it no longer gets the 27.0 stub, and the macOS floor
+      // holds by itself: 27.1 is refused even on 27.2-level system firmware and
+      // Recovery.
+      for (boot, macOS, recovery) in [
+        ("mBoot-20457.1.29", "27.0", "26.1.428.0.0,0"),
+        ("mBoot-20457.41.3", "27.1", "26.2.123.0.0,0"),
+      ] {
+        let older = NativeInspectionHardware(
+          chipID: 0x8152, bootVersion: boot, macOSVersion: macOS, recoveryVersion: recovery)
+        XCTAssertThrowsError(try choose("apple,j873g", older, policy: sealed), macOS) { error in
+          XCTAssertEqual(
+            error as? NativeFirmwareSelectionError, .macOSUpdateRequired(version: "27.2"), macOS)
+        }
       }
     }
 

@@ -386,8 +386,8 @@ class DistributionPayloadTests(unittest.TestCase):
         self.assertIn('j700ap', qualified)
         self.assertIn('j614sap', qualified)
         self.assertIn('j616sap', qualified)
-        # The M6 Mac mini's stub is macOS 27.0, the firmware aura was brought up on.
-        self.assertIn('27.0', qualified['j873gap'])
+        # The M6 Mac mini's stub is the pinned macOS 27.2 (26B123), its device minimum.
+        self.assertIn('27.2', qualified['j873gap'])
         # The M6 MacBook Pro and iMac shipped with macOS 27.2 (26B7124), their only firmware.
         self.assertIn('27.2', qualified['j804ap'])
         self.assertIn('27.2', qualified['j833ctap'])
