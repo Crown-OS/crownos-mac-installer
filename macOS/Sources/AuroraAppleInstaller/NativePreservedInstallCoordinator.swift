@@ -77,11 +77,14 @@
         try systemTree().read(
           "Finish Installation.app/Contents/Resources/boot.bin", maximum: 64 << 20)
       }
+      let executeWindow = AuraStage1Format.usesExecuteWindow(chipID: facts.hardware.chipID)
       func enrolledExecuteWindow() throws -> UInt64? {
-        let tree = try systemTree()
-        let path = NativePreservedEnrolledWindow.receiptPath
-        guard try !tree.isAbsent(path) else { return nil }
-        return NativePreservedEnrolledWindow.read(receipt: try tree.read(path, maximum: 65_536))
+        try NativePreservedEnrolledWindow.load(executeWindow: executeWindow) {
+          let tree = try systemTree()
+          let path = NativePreservedEnrolledWindow.receiptPath
+          guard try !tree.isAbsent(path) else { return nil }
+          return try tree.read(path, maximum: 65_536)
+        }
       }
       func stage1Identity() throws -> NativeStubFileIdentity {
         let bytes = try readStage1()
@@ -96,7 +99,7 @@
         stubBytes: firmware.stubBytes,
         firmwareVersion: firmware.version.components(separatedBy: " ")[0],
         installedStage1: installedStage1, enrolledExecuteWindow: try enrolledExecuteWindow(),
-        executeWindow: AuraStage1Format.usesExecuteWindow(chipID: facts.hardware.chipID))
+        executeWindow: executeWindow)
       let nativeJournal = try NativePreservedInstallJournal(
         url: journalURL, package: package, transcript: prepared.transcript, owner: owner)
       try nativeJournal.bindInstallConf(installConf)

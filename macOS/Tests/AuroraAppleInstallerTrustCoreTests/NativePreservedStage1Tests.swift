@@ -177,5 +177,32 @@
       wrongType["executeWindowSize"] = "134217728"
       XCTAssertNil(NativePreservedEnrolledWindow.read(receipt: try receipt(wrongType)))
     }
+
+    /// M1 to M3 Reset never opens Recovery's receipt, so one the protected
+    /// tree cannot read does not abort it; execute-window chips still fail closed.
+    func testOnlyExecuteWindowChipsReadTheReceipt() throws {
+      struct Unreadable: Error {}
+      var reads = 0
+      let legacy = try NativePreservedEnrolledWindow.load(executeWindow: false) {
+        reads += 1
+        throw Unreadable()
+      }
+      XCTAssertNil(legacy)
+      XCTAssertEqual(reads, 0)
+      XCTAssertThrowsError(
+        try NativePreservedEnrolledWindow.load(executeWindow: true) {
+          reads += 1
+          throw Unreadable()
+        }
+      ) { XCTAssertTrue($0 is Unreadable) }
+      XCTAssertEqual(reads, 1)
+      let padded = try JSONSerialization.data(withJSONObject: [
+        "mode": "macho", "status": "installed", "executeWindowSize": ExecuteWindow.size,
+      ])
+      XCTAssertEqual(
+        try NativePreservedEnrolledWindow.load(executeWindow: true) { padded },
+        ExecuteWindow.size)
+      XCTAssertNil(try NativePreservedEnrolledWindow.load(executeWindow: true) { nil })
+    }
   }
 #endif

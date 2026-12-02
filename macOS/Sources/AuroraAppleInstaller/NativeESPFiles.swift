@@ -173,6 +173,16 @@
   enum NativePreservedEnrolledWindow {
     static let receiptPath = "Aurora/Recovery/State/installation.json"
 
+    /// The enrolled window for an admission. Only execute-window chips read
+    /// Recovery's receipt: M1 to M3 never open it, so a receipt the protected
+    /// tree cannot read does not block their Reset.
+    static func load(
+      executeWindow: Bool, receipt: () throws -> Data?
+    ) throws -> UInt64? {
+      guard executeWindow else { return nil }
+      return read(receipt: try receipt())
+    }
+
     static func read(receipt: Data?) -> UInt64? {
       guard let receipt,
         let object = try? JSONSerialization.jsonObject(with: receipt) as? [String: Any],
