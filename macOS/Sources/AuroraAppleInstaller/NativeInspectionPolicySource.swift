@@ -480,6 +480,7 @@
             "minimumMacOS": "27.2",
             "minimumRecovery": "26.2.123.0.0,0",
             "models": [
+              "j274",
               "j313",
               "j413",
               "j415",

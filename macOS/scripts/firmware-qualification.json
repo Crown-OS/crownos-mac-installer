@@ -23,6 +23,13 @@
       "source_bytes": 25595669503,
       "manifest_sha256": "sha256:0fbfae04175cde81ef36d273aa280d39ffe5a54eacba8494b45a59daca462510",
       "boards": {
+        "j274": {
+          "kernel": "7.3.0 (9177b2d474f8)",
+          "distributions": [
+            "debian"
+          ],
+          "evidence": "https://github.com/aurora-silicon/linux/commit/9177b2d474f8796f237c7429a0770ff55ca6e1cd"
+        },
         "j313": {
           "kernel": "7.3.0 (9177b2d474f8)",
           "distributions": [
