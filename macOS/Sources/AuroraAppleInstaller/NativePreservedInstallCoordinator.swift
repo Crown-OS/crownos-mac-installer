@@ -65,15 +65,23 @@
           $0.roles == ["System"] && $0.name == system.name
         }).count == 1
       else { throw NativePreservedInstallError.changedLayout }
-      func readStage1() throws -> Data {
+      func systemTree() throws -> NativeHandoffFileTree {
         let systemMounts = NativeHandoffMounts(environment)
         let systemURL = try systemMounts.mounted(system.identifier, uuid: system.uuid)
-        let systemTree = try NativeHandoffFileTree(
+        return try NativeHandoffFileTree(
           systemURL, protected: true, owner: owner,
           volumeRoot: true, volumeDevice: system.identifier,
           verifyMount: environment.verifyMount)
-        return try systemTree.read(
+      }
+      func readStage1() throws -> Data {
+        try systemTree().read(
           "Finish Installation.app/Contents/Resources/boot.bin", maximum: 64 << 20)
+      }
+      func enrolledExecuteWindow() throws -> UInt64? {
+        let tree = try systemTree()
+        let path = NativePreservedEnrolledWindow.receiptPath
+        guard try !tree.isAbsent(path) else { return nil }
+        return NativePreservedEnrolledWindow.read(receipt: try tree.read(path, maximum: 65_536))
       }
       func stage1Identity() throws -> NativeStubFileIdentity {
         let bytes = try readStage1()
@@ -87,7 +95,7 @@
         approved: approved, metadata: metadata, archive: archive, disk: facts.disk,
         stubBytes: firmware.stubBytes,
         firmwareVersion: firmware.version.components(separatedBy: " ")[0],
-        installedStage1: installedStage1,
+        installedStage1: installedStage1, enrolledExecuteWindow: try enrolledExecuteWindow(),
         executeWindow: AuraStage1Format.usesExecuteWindow(chipID: facts.hardware.chipID))
       let nativeJournal = try NativePreservedInstallJournal(
         url: journalURL, package: package, transcript: prepared.transcript, owner: owner)
