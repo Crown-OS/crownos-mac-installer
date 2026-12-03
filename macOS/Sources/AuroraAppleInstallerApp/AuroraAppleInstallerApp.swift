@@ -4,15 +4,59 @@ import AuroraInstallerUXCore
 import SwiftUI
 
 @MainActor
-private final class InstallerApplicationDelegate: NSObject, NSApplicationDelegate {
+final class InstallerApplicationDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   static var removalInProgress = false
+  static var installationInProgress = false
+  private var windowCloseGuards = [ObjectIdentifier: MainWindowCloseGuard]()
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    if Self.removalInProgress {
+    if Self.removalInProgress || Self.installationInProgress {
       NSSound.beep()
       return .terminateCancel
     }
     return .terminateNow
+  }
+
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    if Self.removalInProgress || Self.installationInProgress {
+      NSSound.beep()
+      return false
+    }
+    return true
+  }
+
+  func updateMainWindowCloseGuards() {
+    let blocked = Self.removalInProgress || Self.installationInProgress
+    for window in NSApp.windows
+    where window.sheetParent == nil && window.identifier?.rawValue != InstallerLogWindow.id
+      && window.title != InstallerLogWindow.title
+    {
+      attachCloseGuard(to: window)
+      window.standardWindowButton(.closeButton)?.isEnabled = !blocked
+    }
+  }
+
+  func attachCloseGuard(to window: NSWindow) {
+    if window.delegate is MainWindowCloseGuard || window.delegate === self {
+      return
+    }
+    let guardDelegate = MainWindowCloseGuard(wrapping: window.delegate) { [weak self] sender in
+      self?.windowShouldClose(sender) ?? true
+    }
+    windowCloseGuards[ObjectIdentifier(window)] = guardDelegate
+    window.delegate = guardDelegate
+  }
+
+  static func activateExistingInstance() {
+    let bundleIdentifier = Bundle.main.bundleIdentifier ?? InstallerProductIdentity.appIdentifier
+    let currentPID = getpid()
+    for application in NSRunningApplication.runningApplications(
+      withBundleIdentifier: bundleIdentifier)
+    where application.processIdentifier != currentPID {
+      _ = application.unhide()
+      _ = application.activate(options: .activateAllWindows)
+      break
+    }
   }
 
   private var instanceLease: InstallerAppInstanceLease?
@@ -32,6 +76,13 @@ private final class InstallerApplicationDelegate: NSObject, NSApplicationDelegat
     do {
       let lockFile = try InstallerAppInstanceLease.defaultLockFileURL()
       instanceLease = try InstallerAppInstanceLease.acquire(at: lockFile)
+    } catch InstallerAppInstanceLeaseError.alreadyRunning {
+      Self.activateExistingInstance()
+      fputs(
+        "\(InstallerProductIdentity.appName) is already running; activating the existing window.\n",
+        stderr)
+      NSApplication.shared.terminate(nil)
+      return
     } catch {
       fputs(
         "\(InstallerProductIdentity.appName) refused a duplicate or unsafe launch: \(error)\n",
@@ -69,6 +120,9 @@ private final class InstallerApplicationDelegate: NSObject, NSApplicationDelegat
         return false
       }
     #endif
+    if Self.removalInProgress || Self.installationInProgress {
+      return false
+    }
     return true
   }
 
@@ -118,12 +172,16 @@ private final class InstallerApplicationDelegate: NSObject, NSApplicationDelegat
       }
     #endif
     DispatchQueue.main.async {
-      for window in NSApp.windows where window.sheetParent == nil {
+      for window in NSApp.windows
+      where window.sheetParent == nil && window.identifier?.rawValue != InstallerLogWindow.id
+        && window.title != InstallerLogWindow.title
+      {
         if Bundle.main.object(forInfoDictionaryKey: "AuroraPreviewOnly") as? Bool == true {
           let compact = CommandLine.arguments.contains("--preview-compact")
           window.setContentSize(NSSize(width: 840, height: compact ? 580 : 680))
           window.center()
         }
+        self.attachCloseGuard(to: window)
         for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
           window.standardWindowButton(button)?.isHidden = true
         }
@@ -140,6 +198,44 @@ private final class InstallerApplicationDelegate: NSObject, NSApplicationDelegat
         NSApp.activate(ignoringOtherApps: true)
       }
     #endif
+  }
+}
+
+/// Intercepts `windowShouldClose(_:)` on the main installer window while
+/// forwarding every other `NSWindowDelegate` callback to SwiftUI's own window
+/// delegate.
+@MainActor
+final class MainWindowCloseGuard: NSObject, NSWindowDelegate {
+  private weak var wrappedDelegate: (any NSWindowDelegate)?
+  private nonisolated(unsafe) weak var wrappedObject: NSObject?
+  private let shouldAllowClose: @MainActor (NSWindow) -> Bool
+
+  init(
+    wrapping wrappedDelegate: (any NSWindowDelegate)?,
+    shouldAllowClose: @escaping @MainActor (NSWindow) -> Bool
+  ) {
+    self.wrappedDelegate = wrappedDelegate
+    wrappedObject = wrappedDelegate as? NSObject
+    self.shouldAllowClose = shouldAllowClose
+    super.init()
+  }
+
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    guard shouldAllowClose(sender) else { return false }
+    return wrappedDelegate?.windowShouldClose?(sender) ?? true
+  }
+
+  nonisolated override func responds(to aSelector: Selector!) -> Bool {
+    if super.responds(to: aSelector) { return true }
+    guard let wrapped = wrappedObject else { return false }
+    return wrapped.responds(to: aSelector)
+  }
+
+  nonisolated override func forwardingTarget(for aSelector: Selector!) -> Any? {
+    if let wrapped = wrappedObject, wrapped.responds(to: aSelector) {
+      return wrapped
+    }
+    return super.forwardingTarget(for: aSelector)
   }
 }
 
@@ -323,6 +419,10 @@ struct AuroraAppleInstallerApp: App {
       ) { _ in
         liveSession?.cancelPrefetchOnQuit()
       }
+      .onChange(of: liveSession?.isExecuting == true, initial: true) { _, executing in
+        InstallerApplicationDelegate.installationInProgress = executing
+        applicationDelegate.updateMainWindowCloseGuards()
+      }
       .disabled(showsRemoval)
       .sheet(
         isPresented: $showsRemoval,
@@ -336,9 +436,7 @@ struct AuroraAppleInstallerApp: App {
           onBusyChanged: { busy in
             removalBusy = busy
             InstallerApplicationDelegate.removalInProgress = busy
-            for window in NSApp.windows where window.sheetParent == nil {
-              window.standardWindowButton(.closeButton)?.isEnabled = !busy
-            }
+            applicationDelegate.updateMainWindowCloseGuards()
           }, onClose: { showsRemoval = false }, onRequiresReview: { removalNeedsReview = true },
           simulationScenario: previewRemovalScenario,
           eraseTarget: removalTarget)
