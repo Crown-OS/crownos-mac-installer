@@ -20,8 +20,12 @@ helper="$app/Contents/Library/LaunchServices/$INSTALLER_HELPER_IDENTIFIER"
 [[ $(/usr/bin/lipo -archs "$helper") == "arm64" ]] || exit 1
 [[ $(/usr/bin/lipo -archs "$app/Contents/MacOS/AuroraInstaller") == "arm64" ]] || exit 1
 helper_requirement=$(private_code_requirement "$helper" "$INSTALLER_HELPER_IDENTIFIER")
-for descriptor in "$app/Contents/Resources/Release/release.json" \
-  "$app/Contents/Resources/Release/Profiles/"*/release.json; do
+release_dir="$app/Contents/Resources/Release"
+[[ -f "$release_dir/release.json" ]] || {
+  echo "Missing root release descriptor: $release_dir/release.json" >&2
+  exit 1
+}
+for descriptor in "$release_dir/release.json" "$release_dir/Profiles/"*/release.json; do
   [[ -f $descriptor ]] || continue
   [[ $(/usr/bin/plutil -extract helper_code_signing_requirement raw -o - "$descriptor") == "$helper_requirement" ]] || exit 1
 done
