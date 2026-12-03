@@ -3,37 +3,89 @@ import AuroraAppleInstallerTrustCore
 import AuroraInstallerUXCore
 import SwiftUI
 
+enum ActiveInstallExitAction: Equatable, Sendable {
+  case quit
+  case closeWindow
+}
+
 @MainActor
 final class InstallerApplicationDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   static var removalInProgress = false
-  static var installationInProgress = false
+  static var installationInProgress = false {
+    didSet {
+      if !installationInProgress {
+        confirmedExitDuringInstall = false
+      }
+    }
+  }
+  static var confirmedExitDuringInstall = false
+  var confirmActiveInstallExit: @MainActor (ActiveInstallExitAction) -> Bool = {
+    InstallerApplicationDelegate.presentActiveInstallExitConfirmation($0)
+  }
   private var windowCloseGuards = [ObjectIdentifier: MainWindowCloseGuard]()
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    if Self.removalInProgress || Self.installationInProgress {
+    if Self.removalInProgress {
       NSSound.beep()
+      return .terminateCancel
+    }
+    if Self.installationInProgress {
+      if Self.confirmedExitDuringInstall || confirmActiveInstallExit(.quit) {
+        Self.confirmedExitDuringInstall = true
+        return .terminateNow
+      }
       return .terminateCancel
     }
     return .terminateNow
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    if Self.removalInProgress || Self.installationInProgress {
+    if Self.removalInProgress {
       NSSound.beep()
+      return false
+    }
+    if Self.installationInProgress {
+      if Self.confirmedExitDuringInstall || confirmActiveInstallExit(.closeWindow) {
+        Self.confirmedExitDuringInstall = true
+        return true
+      }
       return false
     }
     return true
   }
 
   func updateMainWindowCloseGuards() {
-    let blocked = Self.removalInProgress || Self.installationInProgress
     for window in NSApp.windows
     where window.sheetParent == nil && window.identifier?.rawValue != InstallerLogWindow.id
       && window.title != InstallerLogWindow.title
     {
       attachCloseGuard(to: window)
-      window.standardWindowButton(.closeButton)?.isEnabled = !blocked
+      window.standardWindowButton(.closeButton)?.isEnabled = !Self.removalInProgress
     }
+  }
+
+  private static func presentActiveInstallExitConfirmation(_ action: ActiveInstallExitAction)
+    -> Bool
+  {
+    let alert = NSAlert()
+    alert.alertStyle = .informational
+    switch action {
+    case .quit:
+      alert.messageText = "Quit while installation is running?"
+      alert.informativeText =
+        "The installation will continue running in the background. You can reopen "
+        + "\(InstallerProductIdentity.appName) at any time to check its progress."
+      alert.addButton(withTitle: "Keep Open")
+      alert.addButton(withTitle: "Quit Anyway")
+    case .closeWindow:
+      alert.messageText = "Close window while installation is running?"
+      alert.informativeText =
+        "The installation will continue running in the background. You can reopen "
+        + "\(InstallerProductIdentity.appName) at any time to check its progress."
+      alert.addButton(withTitle: "Keep Open")
+      alert.addButton(withTitle: "Close Window")
+    }
+    return alert.runModal() == .alertSecondButtonReturn
   }
 
   func attachCloseGuard(to window: NSWindow) {
@@ -120,8 +172,11 @@ final class InstallerApplicationDelegate: NSObject, NSApplicationDelegate, NSWin
         return false
       }
     #endif
-    if Self.removalInProgress || Self.installationInProgress {
+    if Self.removalInProgress {
       return false
+    }
+    if Self.installationInProgress {
+      return Self.confirmedExitDuringInstall
     }
     return true
   }

@@ -8,23 +8,45 @@ final class InstallerApplicationDelegateTests: XCTestCase {
   private func resetDelegateFlags() {
     InstallerApplicationDelegate.installationInProgress = false
     InstallerApplicationDelegate.removalInProgress = false
+    InstallerApplicationDelegate.confirmedExitDuringInstall = false
   }
 
-  func testApplicationShouldTerminateCancelsWhileInstallationInProgress() {
+  func testApplicationShouldTerminatePromptsDuringInstallAndHonorsChoice() {
     defer { resetDelegateFlags() }
     resetDelegateFlags()
 
     let delegate = InstallerApplicationDelegate()
-    XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
+    var prompts = [ActiveInstallExitAction]()
+    var allowExit = false
+    delegate.confirmActiveInstallExit = { action in
+      prompts.append(action)
+      return allowExit
+    }
 
+    // Idle: terminates immediately without prompting.
+    XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
+    XCTAssertTrue(prompts.isEmpty)
+
+    // Active install + user chooses Keep Open: cancels termination.
     InstallerApplicationDelegate.installationInProgress = true
     XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+    XCTAssertEqual(prompts, [.quit])
+    XCTAssertFalse(InstallerApplicationDelegate.confirmedExitDuringInstall)
 
-    InstallerApplicationDelegate.installationInProgress = false
+    // Active install + user chooses Quit Anyway: terminates cleanly while helper continues.
+    allowExit = true
     XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
+    XCTAssertEqual(prompts, [.quit, .quit])
+    XCTAssertTrue(InstallerApplicationDelegate.confirmedExitDuringInstall)
+
+    // Removal in progress still refuses unconditionally without prompting.
+    InstallerApplicationDelegate.installationInProgress = false
+    InstallerApplicationDelegate.removalInProgress = true
+    XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+    XCTAssertEqual(prompts, [.quit, .quit])
   }
 
-  func testApplicationShouldTerminateAfterLastWindowClosedIsBlockedWhileInstalling() {
+  func testApplicationShouldTerminateAfterLastWindowClosedRequiresConfirmationWhileInstalling() {
     defer { resetDelegateFlags() }
     resetDelegateFlags()
 
@@ -34,16 +56,30 @@ final class InstallerApplicationDelegateTests: XCTestCase {
     InstallerApplicationDelegate.installationInProgress = true
     XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
 
+    // Confirmed window close permits the GUI app to exit while the helper keeps running.
+    InstallerApplicationDelegate.confirmedExitDuringInstall = true
+    XCTAssertTrue(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
+
+    // Ending installation resets the confirmation latch.
     InstallerApplicationDelegate.installationInProgress = false
+    XCTAssertFalse(InstallerApplicationDelegate.confirmedExitDuringInstall)
+
     InstallerApplicationDelegate.removalInProgress = true
     XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
   }
 
-  func testWindowShouldCloseBlocksWhileInstallationOrRemovalInProgress() {
+  func testWindowShouldClosePromptsDuringInstallAndDoesNotDoublePromptOnQuit() {
     defer { resetDelegateFlags() }
     resetDelegateFlags()
 
     let delegate = InstallerApplicationDelegate()
+    var prompts = [ActiveInstallExitAction]()
+    var allowClose = false
+    delegate.confirmActiveInstallExit = { action in
+      prompts.append(action)
+      return allowClose
+    }
+
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
       styleMask: [.titled, .closable],
@@ -57,25 +93,36 @@ final class InstallerApplicationDelegateTests: XCTestCase {
       return XCTFail("Expected a close guard delegate on the window")
     }
 
+    // Active install + user clicks Keep Open: refuses close without calling wrapped delegate.
     InstallerApplicationDelegate.installationInProgress = true
-    XCTAssertFalse(delegate.windowShouldClose(window))
     XCTAssertFalse(closeGuard.windowShouldClose?(window) ?? true)
+    XCTAssertEqual(prompts, [.closeWindow])
     XCTAssertEqual(wrapped.shouldCloseCalls, 0)
 
+    // Active install + user clicks Close Window: allows close and subsequent terminate without a second prompt.
+    allowClose = true
+    XCTAssertTrue(closeGuard.windowShouldClose?(window) ?? false)
+    XCTAssertEqual(prompts, [.closeWindow, .closeWindow])
+    XCTAssertEqual(wrapped.shouldCloseCalls, 1)
+    XCTAssertTrue(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
+    XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
+    XCTAssertEqual(prompts, [.closeWindow, .closeWindow])
+
+    // Removal in progress refuses unconditionally without prompting.
     InstallerApplicationDelegate.installationInProgress = false
     InstallerApplicationDelegate.removalInProgress = true
-    XCTAssertFalse(delegate.windowShouldClose(window))
     XCTAssertFalse(closeGuard.windowShouldClose?(window) ?? true)
-    XCTAssertEqual(wrapped.shouldCloseCalls, 0)
-
-    InstallerApplicationDelegate.removalInProgress = false
-    XCTAssertTrue(delegate.windowShouldClose(window))
-    XCTAssertTrue(closeGuard.windowShouldClose?(window) ?? false)
+    XCTAssertEqual(prompts, [.closeWindow, .closeWindow])
     XCTAssertEqual(wrapped.shouldCloseCalls, 1)
+
+    // Idle: delegates directly to wrapped window delegate.
+    InstallerApplicationDelegate.removalInProgress = false
+    XCTAssertTrue(closeGuard.windowShouldClose?(window) ?? false)
+    XCTAssertEqual(wrapped.shouldCloseCalls, 2)
 
     wrapped.allowClose = false
     XCTAssertFalse(closeGuard.windowShouldClose?(window) ?? true)
-    XCTAssertEqual(wrapped.shouldCloseCalls, 2)
+    XCTAssertEqual(wrapped.shouldCloseCalls, 3)
   }
 }
 
