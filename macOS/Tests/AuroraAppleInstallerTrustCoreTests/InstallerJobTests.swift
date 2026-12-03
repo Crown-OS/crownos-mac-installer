@@ -225,6 +225,200 @@
         try jobs.abandon(InstallerJobAbandonRequest(ticket: unadmitted.ticket), initiatingUID: 501))
     }
 
+    func testPriorBootInterruptedJobDoesNotDeadlockHelperWorkStateAndCanBeAbandoned() throws {
+      let root = try workspace()
+      let request = try request()
+      let first = InstallerJobRegistry(
+        workingDirectory: root, work: HelperWorkState(),
+        currentBootSessionUUID: { "boot-session-1" })
+      XCTAssertTrue(try first.begin(request, initiatingUID: 501))
+      let packageURL = root.appendingPathComponent(
+        "imported-handoff-" + UUID().uuidString.lowercased())
+      try FileManager.default.createDirectory(
+        at: packageURL, withIntermediateDirectories: false,
+        attributes: [.posixPermissions: 0o700])
+      let package = ImportedEngineHandoffPackage(
+        packageURL: packageURL, manifestURL: packageURL, requestURL: packageURL,
+        identityURL: packageURL, metadataURL: packageURL, payloadURL: packageURL,
+        bindingDigest: request.ticket.bindingDigest,
+        planDigest: String(repeating: "a", count: 64),
+        deviceIdentifier: "apple,j314s", storeIdentifier: "disk0")
+      try first.admitted(request.ticket.identifier, package: package)
+
+      // After a reboot, the interrupted record stays visible for audit but
+      // never locks HelperWorkState.
+      let work = HelperWorkState()
+      let restarted = InstallerJobRegistry(
+        workingDirectory: root, work: work, abandonEligibility: { _ in false },
+        currentBootSessionUUID: { "boot-session-2" })
+      XCTAssertTrue(work.isIdle)
+      XCTAssertTrue(work.beginReplacement(token: "replacement"))
+      work.cancelReplacement(token: "replacement")
+
+      let status = InstallerJobStatusRequest(ticket: request.ticket, journalOffset: 0)
+      let snapshot = try restarted.status(status, initiatingUID: 501)
+      XCTAssertEqual(snapshot.phase, .interrupted)
+      XCTAssertEqual(snapshot.startOverAvailable, true)
+
+      // Abandoning a prior-boot interrupted record must not release an
+      // unrelated HelperWorkState hold.
+      try work.beginJob()
+      XCTAssertEqual(
+        try restarted.abandon(
+          InstallerJobAbandonRequest(ticket: request.ticket), initiatingUID: 501)?.path,
+        packageURL.path)
+      XCTAssertFalse(work.isIdle, "unrelated work hold must stay intact")
+      work.endJob()
+
+      // Once abandoned, a new installation job starts cleanly.
+      XCTAssertTrue(try restarted.begin(try self.request(), initiatingUID: 501))
+    }
+
+    func testLegacyInterruptedRecordFallsBackToBootTimeAndFailsClosedWithoutBootInfo() throws {
+      let root = try workspace()
+      let request = try request()
+      let first = InstallerJobRegistry(
+        workingDirectory: root, work: HelperWorkState(),
+        currentBootSessionUUID: { nil })
+      XCTAssertTrue(try first.begin(request, initiatingUID: 501))
+
+      // Verify the saved record has no bootSessionUUID (legacy format: 1).
+      let recordURL = root.appendingPathComponent("installation-jobs")
+        .appendingPathComponent(request.ticket.identifier.uuidString.lowercased() + ".json")
+      let saved = try XCTUnwrap(
+        JSONSerialization.jsonObject(with: Data(contentsOf: recordURL)) as? [String: Any])
+      XCTAssertNil(saved["bootSessionUUID"])
+
+      // Without boot session UUID or boot time, fail closed as same-boot.
+      let unknownBootWork = HelperWorkState()
+      let unknownBoot = InstallerJobRegistry(
+        workingDirectory: root, work: unknownBootWork,
+        currentBootSessionUUID: { nil }, currentBootTime: { nil })
+      XCTAssertFalse(unknownBootWork.isIdle)
+      XCTAssertEqual(
+        try unknownBoot.status(
+          InstallerJobStatusRequest(ticket: request.ticket, journalOffset: 0), initiatingUID: 501
+        ).startOverAvailable, false)
+
+      // Created after boot time -> same boot -> holds work.
+      let sameBootWork = HelperWorkState()
+      let sameBoot = InstallerJobRegistry(
+        workingDirectory: root, work: sameBootWork,
+        currentBootSessionUUID: { "boot-session-2" },
+        currentBootTime: { Date().addingTimeInterval(-3600) })
+      XCTAssertFalse(sameBootWork.isIdle)
+      XCTAssertEqual(
+        try sameBoot.status(
+          InstallerJobStatusRequest(ticket: request.ticket, journalOffset: 0), initiatingUID: 501
+        ).startOverAvailable, false)
+
+      // Created before boot time -> prior boot -> idle work and abandonable.
+      let priorBootWork = HelperWorkState()
+      let priorBoot = InstallerJobRegistry(
+        workingDirectory: root, work: priorBootWork,
+        currentBootSessionUUID: { "boot-session-2" },
+        currentBootTime: { Date().addingTimeInterval(60) })
+      XCTAssertTrue(priorBootWork.isIdle)
+      XCTAssertEqual(
+        try priorBoot.status(
+          InstallerJobStatusRequest(ticket: request.ticket, journalOffset: 0), initiatingUID: 501
+        ).startOverAvailable, true)
+      XCTAssertNil(
+        try priorBoot.abandon(
+          InstallerJobAbandonRequest(ticket: request.ticket), initiatingUID: 501))
+    }
+
+    func testSameBootInterruptedJobHoldsWorkUntilUnlockedAbandonReleasesIt() throws {
+      let root = try workspace()
+      let request = try request()
+      let first = InstallerJobRegistry(
+        workingDirectory: root, work: HelperWorkState(),
+        currentBootSessionUUID: { "boot-session-1" })
+      XCTAssertTrue(try first.begin(request, initiatingUID: 501))
+      let packageURL = root.appendingPathComponent(
+        "imported-handoff-" + UUID().uuidString.lowercased())
+      try FileManager.default.createDirectory(
+        at: packageURL, withIntermediateDirectories: false,
+        attributes: [.posixPermissions: 0o700])
+      let package = ImportedEngineHandoffPackage(
+        packageURL: packageURL, manifestURL: packageURL, requestURL: packageURL,
+        identityURL: packageURL, metadataURL: packageURL, payloadURL: packageURL,
+        bindingDigest: request.ticket.bindingDigest,
+        planDigest: String(repeating: "a", count: 64),
+        deviceIdentifier: "apple,j314s", storeIdentifier: "disk0")
+      try first.admitted(request.ticket.identifier, package: package)
+
+      final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored = false
+        var value: Bool {
+          get { lock.withLock { stored } }
+          set { lock.withLock { stored = newValue } }
+        }
+      }
+      let unlocked = Flag()
+      let work = HelperWorkState()
+      let restarted = InstallerJobRegistry(
+        workingDirectory: root, work: work,
+        abandonEligibility: { _ in unlocked.value },
+        currentBootSessionUUID: { "boot-session-1" })
+      let status = InstallerJobStatusRequest(ticket: request.ticket, journalOffset: 0)
+      let abandon = InstallerJobAbandonRequest(ticket: request.ticket)
+
+      // Same-boot interrupted job conservatively holds work while journal is locked.
+      XCTAssertFalse(work.isIdle)
+      XCTAssertFalse(work.beginReplacement(token: "replacement"))
+      XCTAssertEqual(try restarted.status(status, initiatingUID: 501).startOverAvailable, false)
+      XCTAssertThrowsError(try restarted.abandon(abandon, initiatingUID: 501)) {
+        XCTAssertEqual($0 as? InstallerJobError, .invalidRequest)
+      }
+      XCTAssertFalse(work.isIdle)
+
+      // Once flock confirms no live writer, abandon succeeds and releases work cleanly.
+      unlocked.value = true
+      XCTAssertEqual(try restarted.status(status, initiatingUID: 501).startOverAvailable, true)
+      XCTAssertEqual(try restarted.abandon(abandon, initiatingUID: 501)?.path, packageURL.path)
+      XCTAssertTrue(work.isIdle)
+      XCTAssertTrue(work.beginReplacement(token: "replacement"))
+      work.cancelReplacement(token: "replacement")
+      XCTAssertTrue(try restarted.begin(try self.request(), initiatingUID: 501))
+    }
+
+    func testPriorBootInterruptedRecoveryRetryAcquiresAndReleasesHelperWorkState() throws {
+      let root = try workspace()
+      let request = try request()
+      let first = InstallerJobRegistry(
+        workingDirectory: root, work: HelperWorkState(),
+        currentBootSessionUUID: { "boot-session-1" })
+      XCTAssertTrue(try first.begin(request, initiatingUID: 501))
+      let packageURL = root.appendingPathComponent(
+        "imported-handoff-" + UUID().uuidString.lowercased())
+      try FileManager.default.createDirectory(
+        at: packageURL, withIntermediateDirectories: false,
+        attributes: [.posixPermissions: 0o700])
+      let package = ImportedEngineHandoffPackage(
+        packageURL: packageURL, manifestURL: packageURL, requestURL: packageURL,
+        identityURL: packageURL, metadataURL: packageURL, payloadURL: packageURL,
+        bindingDigest: request.ticket.bindingDigest,
+        planDigest: String(repeating: "a", count: 64),
+        deviceIdentifier: "apple,j314s", storeIdentifier: "disk0")
+      try first.admitted(request.ticket.identifier, package: package)
+
+      let work = HelperWorkState()
+      let restarted = InstallerJobRegistry(
+        workingDirectory: root, work: work, retryEligibility: { _ in true },
+        interruptedRetryEligibility: { _ in true },
+        currentBootSessionUUID: { "boot-session-2" })
+      XCTAssertTrue(work.isIdle)
+      let retry = InstallerJobRecoveryRequest(ticket: request.ticket, attempt: UUID())
+      XCTAssertTrue(try restarted.beginRecoveryRetry(retry, initiatingUID: 501))
+      XCTAssertFalse(work.isIdle, "active retry must acquire work")
+      XCTAssertFalse(work.beginReplacement(token: "replacement"))
+      _ = restarted.finish(
+        request.ticket.identifier, result: .success((Data("done\n".utf8), .recorded)))
+      XCTAssertTrue(work.isIdle)
+    }
+
     private func workspace() throws -> URL {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       try FileManager.default.createDirectory(
