@@ -23,6 +23,17 @@ struct RecoveryHandoffView: View {
     return restoredGuide == .generic ? device.powerButtonGuide : restoredGuide
   }
 
+  private var displayVolumeName: String {
+    if let resolved = session?.recoveryAccount?.target?.volumeName, !resolved.isEmpty {
+      return resolved
+    }
+    return volumeName
+  }
+
+  private var displayTargetDetail: String? {
+    session?.recoveryTargetDetail
+  }
+
   var body: some View {
     InstallerPageLayout {
       InstallerMasthead(distribution: selection.distribution, device: device)
@@ -46,7 +57,10 @@ struct RecoveryHandoffView: View {
             }.frame(width: 242, height: 160)
           }
           VStack(alignment: .leading, spacing: Space.s) {
-            ForEach(PlainLanguage.recoverySteps(for: [], volumeName: volumeName)) { step in
+            ForEach(
+              PlainLanguage.recoverySteps(
+                for: [], volumeName: displayVolumeName, targetDetail: displayTargetDetail)
+            ) { step in
               RecoveryStepRow(step: step)
             }
           }
@@ -93,7 +107,8 @@ struct RecoveryHandoffView: View {
       }
     ) {
       ConfirmationSheet.shutDown(
-        volumeName: volumeName,
+        volumeName: displayVolumeName,
+        targetDetail: displayTargetDetail,
         onConfirm: {
           shutdownConfirmed = true
           showingShutdownConfirmation = false
