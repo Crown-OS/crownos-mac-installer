@@ -912,6 +912,138 @@
       try FileManager.default.createSymbolicLink(at: file, withDestinationURL: linkURL)
       XCTAssertThrowsError(try store.load())
     }
+
+    func testPriorBootInterruptedRetryCannotConsumeDifferentSameBootInterruptedHold() throws {
+      let root = try workspace()
+      defer { try? FileManager.default.removeItem(at: root) }
+
+      // 1. Create and admit a prior-boot job (boot-1) that becomes interrupted on reboot.
+      let boot1 = InstallerJobRegistry(
+        workingDirectory: root, work: HelperWorkState(),
+        currentBootSessionUUID: { "boot-1" })
+      let priorReq = try self.request()
+      XCTAssertTrue(try boot1.begin(priorReq, initiatingUID: 501))
+      let pkgURL = root.appendingPathComponent("imported-handoff-" + UUID().uuidString.lowercased())
+      try FileManager.default.createDirectory(
+        at: pkgURL, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      let pkg = ImportedEngineHandoffPackage(
+        packageURL: pkgURL, manifestURL: pkgURL, requestURL: pkgURL, identityURL: pkgURL,
+        metadataURL: pkgURL, payloadURL: pkgURL, bindingDigest: priorReq.ticket.bindingDigest,
+        planDigest: String(repeating: "a", count: 64),
+        deviceIdentifier: "apple,j314s", storeIdentifier: "disk0")
+      try boot1.admitted(priorReq.ticket.identifier, package: pkg)
+
+      // 2. Helper starts on boot-2: priorReq is marked interrupted (prior-boot, holds no work).
+      //    Start a second job on boot-2 (same-boot) by writing a second preparing record
+      //    directly in the same directory to simulate two interrupted records present together.
+      let boot2Init = InstallerJobRegistry(
+        workingDirectory: root, work: HelperWorkState(),
+        currentBootSessionUUID: { "boot-2" })
+      let priorStatus = try boot2Init.status(
+        InstallerJobStatusRequest(ticket: priorReq.ticket, journalOffset: 0), initiatingUID: 501)
+      XCTAssertEqual(priorStatus.phase, .interrupted)
+
+      // Persist a separate same-boot preparing record on boot-2 via a fresh workspace and copy it in.
+      let scratch = try workspace()
+      defer { try? FileManager.default.removeItem(at: scratch) }
+      let sameBootReg = InstallerJobRegistry(
+        workingDirectory: scratch, work: HelperWorkState(),
+        currentBootSessionUUID: { "boot-2" })
+      let sameBootReq = try self.request()
+      XCTAssertTrue(try sameBootReg.begin(sameBootReq, initiatingUID: 501))
+      let sameBootFile = sameBootReq.ticket.identifier.uuidString.lowercased() + ".json"
+      let src = scratch.appendingPathComponent("installation-jobs").appendingPathComponent(sameBootFile)
+      let dst = root.appendingPathComponent("installation-jobs").appendingPathComponent(sameBootFile)
+      try FileManager.default.copyItem(at: src, to: dst)
+      XCTAssertEqual(chmod(dst.path, 0o600), 0)
+
+      // 3. Helper restarts on boot-2 with BOTH records present.
+      //    Only sameBootReq owns the interrupted work hold; priorReq is retry-eligible.
+      let work = HelperWorkState()
+      let restarted = InstallerJobRegistry(
+        workingDirectory: root, work: work,
+        retryEligibility: { _ in true },
+        interruptedRetryEligibility: { _ in true },
+        abandonEligibility: { _ in true },
+        currentBootSessionUUID: { "boot-2" })
+      let retryReq = InstallerJobRecoveryRequest(ticket: priorReq.ticket, attempt: UUID())
+      XCTAssertThrowsError(try restarted.beginRecoveryRetry(retryReq, initiatingUID: 501)) {
+        XCTAssertEqual($0 as? ClosedEngineHelperError, .busy)
+      }
+      // Same-boot hold MUST remain intact after the rejected retry attempt.
+      XCTAssertFalse(work.beginReplacement(token: "replacement"))
+      let afterReject = try restarted.status(
+        InstallerJobStatusRequest(ticket: priorReq.ticket, journalOffset: 0), initiatingUID: 501)
+      XCTAssertEqual(afterReject.phase, .interrupted)
+
+      // Abandoning priorReq does NOT release sameBootReq's hold either.
+      _ = try restarted.abandon(InstallerJobAbandonRequest(ticket: priorReq.ticket), initiatingUID: 501)
+      XCTAssertFalse(work.beginReplacement(token: "replacement"))
+    }
+
+    func testCurrentBootRetryWithoutBootSessionUUIDUsesLatestAttemptTimeForFallback() throws {
+      let root = try workspace()
+      defer { try? FileManager.default.removeItem(at: root) }
+
+      let bootTime = Date().addingTimeInterval(-60)
+
+      // 1. Create and admit a job on a prior boot (backdated createdAt < bootTime).
+      let boot1 = InstallerJobRegistry(
+        workingDirectory: root, work: HelperWorkState(),
+        currentBootSessionUUID: { "boot-1" })
+      let req = try self.request()
+      XCTAssertTrue(try boot1.begin(req, initiatingUID: 501))
+      let pkgURL = root.appendingPathComponent("imported-handoff-" + UUID().uuidString.lowercased())
+      try FileManager.default.createDirectory(
+        at: pkgURL, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      let pkg = ImportedEngineHandoffPackage(
+        packageURL: pkgURL, manifestURL: pkgURL, requestURL: pkgURL, identityURL: pkgURL,
+        metadataURL: pkgURL, payloadURL: pkgURL, bindingDigest: req.ticket.bindingDigest,
+        planDigest: String(repeating: "b", count: 64),
+        deviceIdentifier: "apple,j314s", storeIdentifier: "disk0")
+      try boot1.admitted(req.ticket.identifier, package: pkg)
+
+      // Backdate createdAt to before bootTime and clear bootSessionUUID to simulate legacy record.
+      let jobFile = root.appendingPathComponent("installation-jobs")
+        .appendingPathComponent(req.ticket.identifier.uuidString.lowercased() + ".json")
+      var json = try XCTUnwrap(
+        JSONSerialization.jsonObject(with: Data(contentsOf: jobFile)) as? [String: Any])
+      json["createdAt"] = bootTime.addingTimeInterval(-3600).timeIntervalSinceReferenceDate
+      json.removeValue(forKey: "lastAttemptAt")
+      json.removeValue(forKey: "bootSessionUUID")
+      try JSONSerialization.data(withJSONObject: json).write(to: jobFile, options: .atomic)
+      XCTAssertEqual(chmod(jobFile.path, 0o600), 0)
+
+      // 2. Helper boots on current boot where bootSessionUUID is unavailable, bootTime is known.
+      //    Original job is prior-boot (createdAt < bootTime), so retry is admitted without prior hold.
+      let workAfterBoot = HelperWorkState()
+      let booted = InstallerJobRegistry(
+        workingDirectory: root, work: workAfterBoot,
+        retryEligibility: { _ in true },
+        interruptedRetryEligibility: { _ in true },
+        abandonEligibility: { _ in false },
+        currentBootSessionUUID: { nil },
+        currentBootTime: { bootTime })
+      let retry = InstallerJobRecoveryRequest(ticket: req.ticket, attempt: UUID())
+      XCTAssertTrue(try booted.beginRecoveryRetry(retry, initiatingUID: 501))
+
+      // 3. Helper restarts while that current-boot retry is still .preparing.
+      //    Must be classified as SAME-BOOT (via lastAttemptAt >= bootTime), holding work and
+      //    denying Start over when abandonEligibility is false.
+      let workAfterCrash = HelperWorkState()
+      let restarted = InstallerJobRegistry(
+        workingDirectory: root, work: workAfterCrash,
+        retryEligibility: { _ in true },
+        interruptedRetryEligibility: { _ in true },
+        abandonEligibility: { _ in false },
+        currentBootSessionUUID: { nil },
+        currentBootTime: { bootTime })
+      XCTAssertFalse(workAfterCrash.beginReplacement(token: "replacement"))
+      let status = try restarted.status(
+        InstallerJobStatusRequest(ticket: req.ticket, journalOffset: 0), initiatingUID: 501)
+      XCTAssertEqual(status.phase, .interrupted)
+      XCTAssertEqual(status.startOverAvailable, false)
+    }
   }
 
   private actor JobObservationFixture {

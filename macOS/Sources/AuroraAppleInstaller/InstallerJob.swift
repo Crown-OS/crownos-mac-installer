@@ -382,6 +382,7 @@
     let operation: String
     let installConfDocument: Data
     let createdAt: Date
+    var lastAttemptAt: Date? = nil
     var bootSessionUUID: String?
     var phase: InstallerJobPhase
     var plan: InstallerJobPlanIdentity?
@@ -409,9 +410,9 @@
     private let currentBootSessionUUID: @Sendable () -> String?
     private let currentBootTime: @Sendable () -> Date?
     private var records = [UUID: InstallerJobRecord]()
-    /// True when this registry acquired or retained `work`'s job hold solely
-    /// for one or more same-boot interrupted jobs.
-    private var holdingInterruptedWork = false
+    /// Identifiers of same-boot interrupted jobs that currently own `work`'s
+    /// interrupted job hold.
+    private var interruptedWorkHoldJobIDs = Set<UUID>()
     /// The step each running job is on. Kept in memory only: a restarted
     /// helper has no running job.
     private var steps = [UUID: String]()
@@ -491,7 +492,8 @@
         return recorded != current
       }
       if let bootTime = currentBootTime() {
-        return record.createdAt < bootTime
+        let latestActivity = record.lastAttemptAt ?? record.createdAt
+        return latestActivity < bootTime
       }
       return false
     }
@@ -519,11 +521,12 @@
         try retireNonMutatingFailures()
         guard records.count < Self.maximumRecords else { throw InstallerJobError.historyFull }
         try work.beginJob()
+        let now = Date()
         let record = InstallerJobRecord(
           format: 1, identifier: request.ticket.identifier, initiatingUID: initiatingUID,
           tokenDigest: request.ticket.tokenDigest, bindingDigest: request.ticket.bindingDigest,
           selection: request.ticket.selection, operation: request.operation,
-          installConfDocument: request.installConf, createdAt: Date(),
+          installConfDocument: request.installConf, createdAt: now, lastAttemptAt: now,
           bootSessionUUID: currentBootSessionUUID(), phase: .preparing)
         do {
           try persist(record)
@@ -624,13 +627,12 @@
           record.installConf = nil
         }
         records[identifier] = record
-        let stillHasSameBootInterrupted = records.values.contains {
-          $0.phase == .interrupted && !isFromPriorBoot($0)
+        if record.phase == .interrupted {
+          interruptedWorkHoldJobIDs.insert(identifier)
+        } else {
+          interruptedWorkHoldJobIDs.remove(identifier)
         }
-        holdForInspection = record.phase == .interrupted || stillHasSameBootInterrupted
-        if holdForInspection {
-          holdingInterruptedWork = true
-        }
+        holdForInspection = !interruptedWorkHoldJobIDs.isEmpty
         logOutcome(record)
       }
       return cleanup
@@ -735,11 +737,11 @@
         records.removeValue(forKey: record.identifier)
         logs.removeValue(forKey: record.identifier)
         logOrder.removeAll { $0 == record.identifier }
-        if holdingInterruptedWork,
-          !records.values.contains(where: { $0.phase == .preparing || $0.phase == .running }),
-          !records.values.contains(where: { $0.phase == .interrupted && !isFromPriorBoot($0) })
+        let hadInterruptedHold = !interruptedWorkHoldJobIDs.isEmpty
+        interruptedWorkHoldJobIDs.remove(record.identifier)
+        if hadInterruptedHold && interruptedWorkHoldJobIDs.isEmpty,
+          !records.values.contains(where: { $0.phase == .preparing || $0.phase == .running })
         {
-          holdingInterruptedWork = false
           work.endJob()
         }
         return record.retainedPackageName.map {
@@ -768,8 +770,13 @@
         guard (record.recoveryAttempts?.count ?? 0) < 256 else {
           throw InstallerJobError.historyFull
         }
-        let consumesInterruptedHold = record.phase == .interrupted && holdingInterruptedWork
+        // Only consume the interrupted work hold if this record is its sole owner.
+        // If any other same-boot interrupted record owns a hold, `work.beginJob()`
+        // rejects this retry while preserving that other record's hold.
+        let consumesInterruptedHold =
+          record.phase == .interrupted && interruptedWorkHoldJobIDs == [record.identifier]
         if !consumesInterruptedHold { try work.beginJob() }
+        record.lastAttemptAt = Date()
         record.bootSessionUUID = currentBootSessionUUID()
         record.recoveryAttempt = request.attempt
         record.recoveryAttempts = (record.recoveryAttempts ?? []) + [request.attempt]
@@ -780,7 +787,7 @@
         do {
           try persist(record)
           records[record.identifier] = record
-          if consumesInterruptedHold { holdingInterruptedWork = false }
+          if consumesInterruptedHold { interruptedWorkHoldJobIDs.remove(record.identifier) }
           openLog(record.identifier).append(
             .progress, source: "helper",
             "Retrying Recovery authorization for job \(Self.shortName(record.identifier))")
@@ -903,12 +910,17 @@
       }
       records = restored
       loaded = true
-      if records.values.contains(where: { $0.phase == .interrupted && !isFromPriorBoot($0) }) {
+      let sameBootInterrupted = Set(
+        records.values
+          .filter { $0.phase == .interrupted && !isFromPriorBoot($0) }
+          .map(\.identifier)
+      )
+      if !sameBootInterrupted.isEmpty {
         // A child of the previous helper from this boot may still be alive. Keep
         // every existing privileged operation and helper replacement blocked
         // pending inspection.
         try work.beginJob()
-        holdingInterruptedWork = true
+        interruptedWorkHoldJobIDs = sameBootInterrupted
       }
     }
 
