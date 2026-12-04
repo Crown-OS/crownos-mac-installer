@@ -5,6 +5,7 @@ public enum InstallConfError: Error, Equatable, Sendable {
   case invalidAuthorizedKey
   case invalidKeyboard
   case invalidKeymap
+  case documentTooLarge
   case invalidDocument
 }
 
@@ -28,6 +29,10 @@ public enum InstallConfError: Error, Equatable, Sendable {
 /// are space-separated `KEYCODE:PLAIN,SHIFT,OPTION,SHIFT_OPTION`: a Linux
 /// keycode, then the four levels' Unicode code points in hex, empty for none.
 /// It follows `keyboard` when both are present.
+///
+/// The lines' own limits add up to more than `maximumBytes`, which bounds the
+/// whole document: a bigger one is refused (`documentTooLarge`), and the app
+/// then hands over without the keymap, which `keyboard` still names.
 public struct InstallConf: Equatable, Sendable {
   public static let relativePath = "omarchy/install.conf"
   public static let directoryName = "omarchy"
@@ -42,7 +47,7 @@ public struct InstallConf: Equatable, Sendable {
     "sk-ecdsa-sha2-nistp256@openssh.com",
     "ssh-rsa",
   ]
-  /// The largest document the helper accepts.
+  /// The largest document, here and in the helper's request.
   public static let maximumBytes = 4096
   /// Maximum UTF-8 byte length of a single `authorized_key` value.
   public static let maximumAuthorizedKeyBytes = 1024
@@ -74,6 +79,9 @@ public struct InstallConf: Equatable, Sendable {
     self.authorizedKey = authorizedKey
     self.keyboard = keyboard
     self.keymap = keymap
+    guard serialized.utf8.count <= Self.maximumBytes else {
+      throw InstallConfError.documentTooLarge
+    }
   }
 
   /// A single-line OpenSSH public key without options: `<type> <base64>[ <comment>]`.
@@ -122,7 +130,7 @@ public struct InstallConf: Equatable, Sendable {
     id.utf8.count <= 128 && id.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]*/) != nil
   }
 
-  /// Keycodes and hex code points only, within the helper's document limit.
+  /// Keycodes and hex code points only, at most 3072 bytes.
   public static func isValidKeymap(_ keymap: String) -> Bool {
     let entry = /[1-9][0-9]{0,2}:[0-9a-f]{0,4}(?:,[0-9a-f]{0,4}){3}/
     let entries = keymap.split(separator: " ", omittingEmptySubsequences: false)
