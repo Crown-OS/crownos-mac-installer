@@ -109,8 +109,9 @@ struct RecoveryHandoffView: View {
       }
     }
     .foregroundStyle(InstallerTheme.text)
-    // The same Shut Down confirmation as a boot loader update. The request
-    // starts once the sheet is gone, so a following alert can present.
+    // The Shut Down confirmation a boot loader update uses too, its action
+    // naming the preparation it also runs. The request starts once the sheet
+    // is gone, so a following alert can present.
     .sheet(
       isPresented: $showingShutdownConfirmation,
       onDismiss: {
@@ -122,6 +123,7 @@ struct RecoveryHandoffView: View {
       ConfirmationSheet.shutDown(
         volumeName: displayVolumeName,
         targetDetail: displayTargetDetail,
+        action: PlainLanguage.prepareAndShutDownConfirmationAction,
         onConfirm: {
           shutdownConfirmed = true
           showingShutdownConfirmation = false
