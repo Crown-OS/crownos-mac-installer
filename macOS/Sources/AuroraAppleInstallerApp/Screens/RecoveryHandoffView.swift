@@ -23,15 +23,28 @@ struct RecoveryHandoffView: View {
     return restoredGuide == .generic ? device.powerButtonGuide : restoredGuide
   }
 
+  private var displayVolumeName: String {
+    if let resolved = session?.recoveryAccount?.target?.volumeName, !resolved.isEmpty {
+      return resolved
+    }
+    return volumeName
+  }
+
+  private var displayTargetDetail: String? {
+    session?.recoveryTargetDetail
+  }
+
   private let prepareTitle = "Prepare and Shut Down…"
 
   private var handoffSteps: [RecoveryStep] {
-    [
+    let target = PlainLanguage.recoveryTargetLabel(
+      volumeName: "“\(displayVolumeName)”", targetDetail: displayTargetDetail)
+    return [
       RecoveryStep(number: 1, title: "Click Prepare and Shut Down", detail: "Save your work first."),
       RecoveryStep(number: 2, title: "Hold the power button", detail: guide.holdInstruction),
       RecoveryStep(
         number: 3, title: "Finish installation",
-        detail: "Choose “\(volumeName)”, then Finish Installation."),
+        detail: "Choose \(target), then Finish Installation."),
       RecoveryStep(
         number: 4, title: "Sign in to Recovery",
         detail: "If Recovery asks for a disk, choose macOS, then enter the Mac owner’s password."),
@@ -106,7 +119,8 @@ struct RecoveryHandoffView: View {
       }
     ) {
       ConfirmationSheet.shutDown(
-        volumeName: volumeName,
+        volumeName: displayVolumeName,
+        targetDetail: displayTargetDetail,
         onConfirm: {
           shutdownConfirmed = true
           showingShutdownConfirmation = false
