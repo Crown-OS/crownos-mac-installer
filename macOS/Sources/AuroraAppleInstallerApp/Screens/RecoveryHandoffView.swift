@@ -40,7 +40,8 @@ struct RecoveryHandoffView: View {
     let target = PlainLanguage.recoveryTargetLabel(
       volumeName: "“\(displayVolumeName)”", targetDetail: displayTargetDetail)
     return [
-      RecoveryStep(number: 1, title: "Click Prepare and Shut Down", detail: "Save your work first."),
+      RecoveryStep(
+        number: 1, title: "Click Prepare and Shut Down", detail: "Save your work first."),
       RecoveryStep(number: 2, title: "Hold the power button", detail: guide.holdInstruction),
       RecoveryStep(
         number: 3, title: "Finish installation",
