@@ -124,6 +124,47 @@ final class InstallerApplicationDelegateTests: XCTestCase {
     XCTAssertFalse(closeGuard.windowShouldClose?(window) ?? true)
     XCTAssertEqual(wrapped.shouldCloseCalls, 3)
   }
+
+  func testVetoedWindowCloseDuringInstallDoesNotSuppressLaterQuitPrompt() {
+    defer { resetDelegateFlags() }
+    resetDelegateFlags()
+
+    let delegate = InstallerApplicationDelegate()
+    var prompts = [ActiveInstallExitAction]()
+    var allowExit = true
+    delegate.confirmActiveInstallExit = { action in
+      prompts.append(action)
+      return allowExit
+    }
+
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+      styleMask: [.titled, .closable],
+      backing: .buffered,
+      defer: false
+    )
+    let wrapped = RecordingWindowDelegate()
+    wrapped.allowClose = false
+    window.delegate = wrapped
+    delegate.attachCloseGuard(to: window)
+    guard let closeGuard = window.delegate else {
+      return XCTFail("Expected a close guard delegate on the window")
+    }
+
+    // User confirms Close Window during an active install, but the wrapped delegate vetoes it.
+    InstallerApplicationDelegate.installationInProgress = true
+    XCTAssertFalse(closeGuard.windowShouldClose?(window) ?? true)
+    XCTAssertEqual(prompts, [.closeWindow])
+    XCTAssertEqual(wrapped.shouldCloseCalls, 1)
+    XCTAssertFalse(InstallerApplicationDelegate.confirmedExitDuringInstall)
+    XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
+
+    // Because the window did not close, a later Cmd-Q must still prompt rather than silently quitting.
+    allowExit = false
+    XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+    XCTAssertEqual(prompts, [.closeWindow, .quit])
+    XCTAssertFalse(InstallerApplicationDelegate.confirmedExitDuringInstall)
+  }
 }
 
 @MainActor

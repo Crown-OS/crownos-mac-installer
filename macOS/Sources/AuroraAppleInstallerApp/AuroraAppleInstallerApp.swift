@@ -40,18 +40,28 @@ final class InstallerApplicationDelegate: NSObject, NSApplicationDelegate, NSWin
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
+    handleWindowShouldClose(sender, wrappedShouldClose: { true })
+  }
+
+  private func handleWindowShouldClose(
+    _ sender: NSWindow,
+    wrappedShouldClose: () -> Bool
+  ) -> Bool {
     if Self.removalInProgress {
       NSSound.beep()
       return false
     }
     if Self.installationInProgress {
-      if Self.confirmedExitDuringInstall || confirmActiveInstallExit(.closeWindow) {
-        Self.confirmedExitDuringInstall = true
-        return true
+      guard Self.confirmedExitDuringInstall || confirmActiveInstallExit(.closeWindow) else {
+        return false
       }
-      return false
+      guard wrappedShouldClose() else {
+        return false
+      }
+      Self.confirmedExitDuringInstall = true
+      return true
     }
-    return true
+    return wrappedShouldClose()
   }
 
   func updateMainWindowCloseGuards() {
@@ -92,8 +102,10 @@ final class InstallerApplicationDelegate: NSObject, NSApplicationDelegate, NSWin
     if window.delegate is MainWindowCloseGuard || window.delegate === self {
       return
     }
-    let guardDelegate = MainWindowCloseGuard(wrapping: window.delegate) { [weak self] sender in
-      self?.windowShouldClose(sender) ?? true
+    let guardDelegate = MainWindowCloseGuard(wrapping: window.delegate) {
+      [weak self] sender, wrappedShouldClose in
+      self?.handleWindowShouldClose(sender, wrappedShouldClose: wrappedShouldClose)
+        ?? wrappedShouldClose()
     }
     windowCloseGuards[ObjectIdentifier(window)] = guardDelegate
     window.delegate = guardDelegate
@@ -263,21 +275,22 @@ final class InstallerApplicationDelegate: NSObject, NSApplicationDelegate, NSWin
 final class MainWindowCloseGuard: NSObject, NSWindowDelegate {
   private weak var wrappedDelegate: (any NSWindowDelegate)?
   private nonisolated(unsafe) weak var wrappedObject: NSObject?
-  private let shouldAllowClose: @MainActor (NSWindow) -> Bool
+  private let handleClose: @MainActor (NSWindow, () -> Bool) -> Bool
 
   init(
     wrapping wrappedDelegate: (any NSWindowDelegate)?,
-    shouldAllowClose: @escaping @MainActor (NSWindow) -> Bool
+    handleClose: @escaping @MainActor (NSWindow, () -> Bool) -> Bool
   ) {
     self.wrappedDelegate = wrappedDelegate
     wrappedObject = wrappedDelegate as? NSObject
-    self.shouldAllowClose = shouldAllowClose
+    self.handleClose = handleClose
     super.init()
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    guard shouldAllowClose(sender) else { return false }
-    return wrappedDelegate?.windowShouldClose?(sender) ?? true
+    handleClose(sender) {
+      wrappedDelegate?.windowShouldClose?(sender) ?? true
+    }
   }
 
   nonisolated override func responds(to aSelector: Selector!) -> Bool {
