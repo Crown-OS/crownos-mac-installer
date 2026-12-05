@@ -59,14 +59,17 @@ enum KeyGeometry: Equatable {
     }
   }
 
-  /// From a keyboard's HID country code (HID 1.11 6.2.1): 13 is International
-  /// (ISO), the code Linux's hid-apple reads to place KEY_GRAVE and KEY_102ND,
-  /// and 15 Japan (Katakana).
-  init(countryCode: Int) {
+  /// From a keyboard's HID country code (HID 1.11 6.2.1), the codes Apple's
+  /// keyboards report: 13 International (ISO), the code Linux's hid-apple
+  /// reads to place KEY_GRAVE and KEY_102ND, 15 Japan (Katakana) and 33 US
+  /// (ANSI). Nil for any other: 0 is "not supported", 36 and up are
+  /// reserved, and a national code doesn't say where the keys are.
+  init?(countryCode: Int) {
     switch countryCode {
     case 13: self = .iso
     case 15: self = .jis
-    default: self = .ansi
+    case 33: self = .ansi
+    default: return nil
     }
   }
 }
@@ -75,7 +78,7 @@ enum KeyGeometry: Equatable {
 enum FirstBootKeyboard: Equatable {
   /// No built-in keyboard: the first boot types on the one macOS typed on.
   case external
-  /// A built-in keyboard whose geometry macOS doesn't name.
+  /// A built-in keyboard whose country code names no geometry.
   case unknown
   case builtIn(KeyGeometry)
 }
@@ -103,9 +106,9 @@ func builtInKeyboard() -> FirstBootKeyboard {
     IOHIDDeviceGetProperty(device, kIOHIDBuiltInKey as CFString) as? Bool == true
   }
   guard let builtIn = devices.first(where: isBuiltIn) else { return .external }
-  guard let country = IOHIDDeviceGetProperty(builtIn, kIOHIDCountryCodeKey as CFString) as? Int
-  else { return .unknown }
-  return .builtIn(KeyGeometry(countryCode: country))
+  let country = IOHIDDeviceGetProperty(builtIn, kIOHIDCountryCodeKey as CFString) as? Int
+  guard let country, let geometry = KeyGeometry(countryCode: country) else { return .unknown }
+  return .builtIn(geometry)
 }
 
 /// The typing keys' Linux keycodes, by macOS virtual key code. On an ISO

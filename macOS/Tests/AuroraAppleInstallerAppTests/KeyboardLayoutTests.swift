@@ -30,8 +30,11 @@
     func testGeometriesFollowHIDCountryCodesAndMacOSLayoutTypes() {
       XCTAssertEqual(KeyGeometry(countryCode: 13), .iso)
       XCTAssertEqual(KeyGeometry(countryCode: 15), .jis)
-      XCTAssertEqual(KeyGeometry(countryCode: 0), .ansi)
       XCTAssertEqual(KeyGeometry(countryCode: 33), .ansi)
+      // Not supported, a national code, reserved.
+      for code in [0, 9, 36, 255] {
+        XCTAssertNil(KeyGeometry(countryCode: code), "\(code)")
+      }
       XCTAssertEqual(KeyGeometry(layoutType: PhysicalKeyboardLayoutType(kKeyboardISO)), .iso)
       XCTAssertEqual(KeyGeometry(layoutType: PhysicalKeyboardLayoutType(kKeyboardJIS)), .jis)
       XCTAssertEqual(KeyGeometry(layoutType: PhysicalKeyboardLayoutType(kKeyboardANSI)), .ansi)
