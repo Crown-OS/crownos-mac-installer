@@ -13,7 +13,8 @@
       deinit { close(value) }
     }
     private let directoryHandle: Descriptor
-    private let fileHandle: Descriptor
+    private let directoryURL: URL
+    private var fileHandle: Descriptor
     private var directory: Int32 { directoryHandle.value }
     private var file: Int32 { fileHandle.value }
     private let name: String
@@ -28,9 +29,10 @@
       }
       self.name = url.lastPathComponent
       self.owner = owner
+      directoryURL = url.deletingLastPathComponent()
       let parentFD = try Descriptor(
         open(
-          url.deletingLastPathComponent().path,
+          directoryURL.path,
           O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW))
       directoryHandle = parentFD
       var parent = stat()
@@ -205,6 +207,78 @@
       else {
         throw NativeRecoveryJournalError.writeFailed
       }
+    }
+
+    /// Moves this journal and all of its sidecars (`<name>.*`) into
+    /// `<workingDirectory>/retired-execution-journals/<reason>/`, then puts a
+    /// freshly created, exclusively locked empty journal at `<name>`. Must be
+    /// called inside `transaction`.
+    func retire(reason: String = UUID().uuidString) throws {
+      _ = try readJournal()
+      guard !reason.isEmpty,
+        reason.utf8.allSatisfy({
+          (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45
+        })
+      else {
+        throw NativeRecoveryJournalError.invalidState
+      }
+      let retiredRoot = directoryURL.deletingLastPathComponent()
+        .appendingPathComponent("retired-execution-journals", isDirectory: true)
+      if mkdir(retiredRoot.path, 0o700) != 0 && errno != EEXIST {
+        throw NativeRecoveryJournalError.writeFailed
+      }
+      let rootFD = try Descriptor(
+        open(retiredRoot.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW))
+      var rootInfo = stat()
+      guard fstat(rootFD.value, &rootInfo) == 0, rootInfo.st_uid == owner,
+        rootInfo.st_mode & 0o077 == 0
+      else {
+        throw NativeRecoveryJournalError.unsafeJournal
+      }
+      guard mkdirat(rootFD.value, reason, 0o700) == 0 else {
+        throw NativeRecoveryJournalError.writeFailed
+      }
+      let retiredFD = try Descriptor(
+        openat(rootFD.value, reason, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW))
+      var retiredInfo = stat()
+      guard fstat(retiredFD.value, &retiredInfo) == 0, retiredInfo.st_uid == owner,
+        retiredInfo.st_mode & 0o077 == 0
+      else {
+        throw NativeRecoveryJournalError.unsafeJournal
+      }
+      let temporary = ".fresh-journal-" + UUID().uuidString
+      let fresh = try Descriptor(
+        openat(
+          directory, temporary, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600))
+      var installedFresh = false
+      defer {
+        if !installedFresh { _ = unlinkat(directory, temporary, 0) }
+      }
+      guard flock(fresh.value, LOCK_EX | LOCK_NB) == 0, fsync(fresh.value) == 0 else {
+        throw NativeRecoveryJournalError.writeFailed
+      }
+      let sidecars =
+        (try? FileManager.default.contentsOfDirectory(atPath: directoryURL.path))?
+        .filter { $0.hasPrefix(name + ".") } ?? []
+      guard renameat(directory, name, retiredFD.value, name) == 0 else {
+        throw NativeRecoveryJournalError.writeFailed
+      }
+      guard renameatx_np(directory, temporary, directory, name, UInt32(RENAME_EXCL)) == 0 else {
+        _ = renameat(retiredFD.value, name, directory, name)
+        throw NativeRecoveryJournalError.writeFailed
+      }
+      installedFresh = true
+      for sidecar in sidecars {
+        guard
+          renameat(directory, sidecar, retiredFD.value, sidecar) == 0 || errno == ENOENT
+        else {
+          throw NativeRecoveryJournalError.writeFailed
+        }
+      }
+      guard fsync(directory) == 0, fsync(retiredFD.value) == 0, fsync(rootFD.value) == 0 else {
+        throw NativeRecoveryJournalError.writeFailed
+      }
+      fileHandle = fresh
     }
 
     private func write(_ fd: Int32, bytes: Data, offset: off_t) throws {
