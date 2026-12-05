@@ -79,7 +79,7 @@
 
       guard let bytes = readAll(journalFD, size: Int(opened.st_size)), bytes.last == 0x0A,
         let (inventory, plan) = validatedAPFSStartOnly(bytes, identity: identity),
-        hasNoDiskStageEvidence(in: dirFD, journalName: name),
+        hasNoDiskStageEvidence(in: journalsDir, journalName: name),
         let live = try? collect(),
         liveDiskMatchesPreMutationPlan(live: live, inventory: inventory, plan: plan)
       else { return false }
@@ -98,6 +98,26 @@
       return true
     }
 
+    /// Retires an abandoned failed job's unmutated APFS-start journal only when
+    /// no active `.interrupted` job or un-abandoned `.failed` job for the same
+    /// binding remains in `installation-jobs/`.
+    @discardableResult
+    static func retireAfterAbandonIfUnmutated(
+      identity: InstallerJobPlanIdentity,
+      in workingDirectory: URL,
+      retirement: UUID = UUID(),
+      owner: uid_t = geteuid(),
+      collect: @Sendable () throws -> LiveDiskFacts = { try LiveDiskFacts.live() },
+      beforeJournalMove: () -> Bool = { true }
+    ) -> Bool {
+      guard hasNoBlockingActiveJobs(for: identity, in: workingDirectory, owner: owner) else {
+        return false
+      }
+      return retireIfUnmutated(
+        identity: identity, in: workingDirectory, retirement: retirement, owner: owner,
+        collect: collect, beforeJournalMove: beforeJournalMove)
+    }
+
     /// Handles a failed APFS-start job that was already moved to
     /// `abandoned-installation-jobs/` (for example after Start over on an
     /// earlier build) before a fresh `.install` attempt opens the journal.
@@ -113,7 +133,7 @@
       let identity = InstallerJobPlanIdentity(package: package)
       guard isCandidateAPFSStartOnlyJournal(identity: identity, in: workingDirectory, owner: owner),
         hasAbandonedFailedJob(for: identity, in: workingDirectory, owner: owner),
-        hasNoInterruptedActiveJobs(in: workingDirectory, owner: owner)
+        hasNoBlockingActiveJobs(for: identity, in: workingDirectory, owner: owner)
       else { return false }
       return retireIfUnmutated(
         identity: identity, in: workingDirectory, retirement: UUID(), owner: owner,
@@ -241,19 +261,13 @@
       return (inventory, plan)
     }
 
-    private static func hasNoDiskStageEvidence(in dirFD: Int32, journalName: String) -> Bool {
-      let identifiers = [
-        "apfs-target-prepared", NativeStubVolumes.evidenceIdentifier,
-        "stub-and-esp-installed", "recovery-handoff-prepared",
-      ]
-      for identifier in identifiers {
-        var info = stat()
-        let entry = journalName + "." + identifier + ".evidence"
-        if fstatat(dirFD, entry, &info, AT_SYMLINK_NOFOLLOW) == 0 || errno != ENOENT {
-          return false
-        }
-      }
-      return true
+    private static func hasNoDiskStageEvidence(in journalsDir: URL, journalName: String) -> Bool {
+      guard
+        let entries = try? FileManager.default.contentsOfDirectory(atPath: journalsDir.path)
+      else { return false }
+      let prefix = journalName + "."
+      let allowedOwnerEvidence = prefix + "native-source-owner.evidence"
+      return !entries.contains { $0.hasPrefix(prefix) && $0 != allowedOwnerEvidence }
     }
 
     private static func hasAbandonedFailedJob(
@@ -270,13 +284,18 @@
       }
     }
 
-    private static func hasNoInterruptedActiveJobs(in workingDirectory: URL, owner: uid_t) -> Bool {
+    static func hasNoBlockingActiveJobs(
+      for identity: InstallerJobPlanIdentity, in workingDirectory: URL, owner: uid_t = geteuid()
+    ) -> Bool {
       let directory = workingDirectory.appendingPathComponent(
         "installation-jobs", isDirectory: true)
       guard let records = readJobRecords(in: directory, owner: owner, allowMissing: true) else {
         return false
       }
-      return !records.contains { $0.phase == .interrupted }
+      return !records.contains {
+        $0.phase == .interrupted
+          || ($0.phase == .failed && $0.bindingDigest == identity.bindingDigest)
+      }
     }
 
     private static func readJobRecords(

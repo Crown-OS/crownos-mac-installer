@@ -113,10 +113,10 @@
           collect: { checkpointed.liveFacts }))
       XCTAssertTrue(FileManager.default.fileExists(atPath: checkpointed.journal.path))
 
-      // 4-record journal with stray checkpoint or stub-volumes evidence fails closed.
+      // 4-record journal with any non-source-owner sidecar fails closed.
       for evidenceName in [
         "apfs-target-prepared", NativeStubVolumes.evidenceIdentifier,
-        "stub-and-esp-installed", "recovery-handoff-prepared",
+        "stub-and-esp-installed", "recovery-handoff-prepared", "unexpected-stage",
       ] {
         let withEvidence = try Fixture(kind: "resize")
         defer { withEvidence.remove() }
@@ -186,9 +186,21 @@
           collect: { fixture.liveFacts }))
       XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.journal.path))
 
-      // Remove the interrupted job; mutated disk still refuses.
+      // Remove the interrupted job, but add a newer un-abandoned .failed job for the same
+      // binding -> stale abandoned record must NOT authorize retiring it.
       try FileManager.default.removeItem(
         at: fixture.root.appendingPathComponent("installation-jobs/\(interruptedName)"))
+      let activeFailedName = try fixture.writeJobRecord(
+        in: "installation-jobs", phase: .failed, abandonedAt: nil)
+      XCTAssertFalse(
+        NativeAPFSStartJournalRetirement.retireIfAbandonedAndUnmutated(
+          for: fixture.package, in: fixture.root, owner: geteuid(),
+          collect: { fixture.liveFacts }))
+      XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.journal.path))
+
+      // Remove the un-abandoned failed job; mutated disk still refuses.
+      try FileManager.default.removeItem(
+        at: fixture.root.appendingPathComponent("installation-jobs/\(activeFailedName)"))
       fixture.snapshot.partitions[1].size -= 4096
       XCTAssertFalse(
         NativeAPFSStartJournalRetirement.retireIfAbandonedAndUnmutated(
@@ -302,6 +314,158 @@
           for: abandoned.package, in: abandoned.root, owner: geteuid(),
           collect: { abandoned.liveFacts }))
       XCTAssertFalse(FileManager.default.fileExists(atPath: abandoned.journal.path))
+    }
+
+    func testAbandonJobEndpointRetiresOnlyFailedJobsUnderHelperWorkLock() async throws {
+      struct UnusedExecutor: ImportedEngineHandoffExecuting {
+        func execute(
+          _ package: ImportedEngineHandoffPackage,
+          authorization: MachineOwnerAuthorization,
+          operation: EngineHandoffOperation
+        ) async throws -> Data { Data() }
+      }
+      struct AcceptingValidator: MachineOwnerCredentialValidating {
+        func validate(_ authorization: MachineOwnerAuthorization) throws {}
+      }
+      final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        private var observedBusy = false
+        func record(workIsIdle: Bool) {
+          lock.withLock {
+            count += 1
+            if !workIsIdle { observedBusy = true }
+          }
+        }
+        var calls: Int { lock.withLock { count } }
+        var sawBusy: Bool { lock.withLock { observedBusy } }
+      }
+
+      // 1. Same-boot .interrupted job abandoned via XPC must NEVER retire the journal.
+      do {
+        let fixture = try Fixture(kind: "resize")
+        defer { fixture.remove() }
+        _ = try fixture.writeAPFSStartOnlyJournal()
+        let firstWork = HelperWorkState()
+        let firstServer = ClosedEngineHelperServer(
+          workingDirectory: fixture.root, executor: UnusedExecutor(),
+          credentialValidator: AcceptingValidator(),
+          removalDisks: MacRemovalDiskOperator(), removalAdminValidator: { _ in },
+          work: firstWork, currentBootSessionUUID: { "boot-1" })
+        let ticket = try InstallerJobTicket(
+          bindingDigest: fixture.package.bindingDigest, selection: AuroraInstallationSelection())
+        let startRequest = InstallerJobStartRequest(
+          ticket: ticket, operation: "install",
+          installConf: try InstallConf(encrypt: true, lane: "stable").serializedData)
+        XCTAssertTrue(try firstServer.jobs.begin(startRequest, initiatingUID: 501))
+        try firstServer.jobs.admitted(ticket.identifier, package: fixture.package)
+
+        let counter = Counter()
+        let restartedWork = HelperWorkState()
+        let restartedServer = ClosedEngineHelperServer(
+          workingDirectory: fixture.root, executor: UnusedExecutor(),
+          credentialValidator: AcceptingValidator(),
+          removalDisks: MacRemovalDiskOperator(), removalAdminValidator: { _ in },
+          work: restartedWork, currentBootSessionUUID: { "boot-1" },
+          retirementCollect: {
+            counter.record(workIsIdle: restartedWork.isIdle)
+            return fixture.liveFacts
+          })
+        let endpoint = ClosedEngineXPCServiceEndpoint(server: restartedServer, initiatingUID: 501)
+        let abandonData = try JSONEncoder().encode(InstallerJobAbandonRequest(ticket: ticket))
+        let error: NSError? = await withCheckedContinuation { continuation in
+          endpoint.abandonJob(request: abandonData) { _, err in continuation.resume(returning: err) }
+        }
+        XCTAssertNil(error)
+        XCTAssertEqual(counter.calls, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.journal.path))
+      }
+
+      // 2. .failed job abandoned while helper work is busy skips retirement cleanly.
+      do {
+        let fixture = try Fixture(kind: "resize")
+        defer { fixture.remove() }
+        _ = try fixture.writeAPFSStartOnlyJournal()
+        let work = HelperWorkState()
+        let counter = Counter()
+        let server = ClosedEngineHelperServer(
+          workingDirectory: fixture.root, executor: UnusedExecutor(),
+          credentialValidator: AcceptingValidator(),
+          removalDisks: MacRemovalDiskOperator(), removalAdminValidator: { _ in },
+          work: work,
+          retirementCollect: {
+            counter.record(workIsIdle: work.isIdle)
+            return fixture.liveFacts
+          })
+        let ticket = try InstallerJobTicket(
+          bindingDigest: fixture.package.bindingDigest, selection: AuroraInstallationSelection())
+        let startRequest = InstallerJobStartRequest(
+          ticket: ticket, operation: "install",
+          installConf: try InstallConf(encrypt: true, lane: "stable").serializedData)
+        XCTAssertTrue(try server.jobs.begin(startRequest, initiatingUID: 501))
+        try server.jobs.admitted(ticket.identifier, package: fixture.package)
+        let failure = NativeInstallerExecutionError.engineFailed(
+          EngineFailureReport(
+            notice: EngineFailureNotice(
+              reason: .unclassified, exitStatus: 1, diskUnchanged: false,
+              summary: "APFS resize failed."),
+            redactedStandardErrorTail: ""))
+        _ = server.jobs.finish(ticket.identifier, result: .failure(failure))
+        try work.beginJob()
+        defer { work.endJob() }
+
+        let endpoint = ClosedEngineXPCServiceEndpoint(server: server, initiatingUID: 501)
+        let abandonData = try JSONEncoder().encode(InstallerJobAbandonRequest(ticket: ticket))
+        let error: NSError? = await withCheckedContinuation { continuation in
+          endpoint.abandonJob(request: abandonData) { _, err in continuation.resume(returning: err) }
+        }
+        XCTAssertNil(error)
+        XCTAssertEqual(counter.calls, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.journal.path))
+      }
+
+      // 3. .failed job abandoned while idle acquires helper work across retirement and retires.
+      do {
+        let fixture = try Fixture(kind: "resize")
+        defer { fixture.remove() }
+        _ = try fixture.writeAPFSStartOnlyJournal()
+        let work = HelperWorkState()
+        let counter = Counter()
+        let server = ClosedEngineHelperServer(
+          workingDirectory: fixture.root, executor: UnusedExecutor(),
+          credentialValidator: AcceptingValidator(),
+          removalDisks: MacRemovalDiskOperator(), removalAdminValidator: { _ in },
+          work: work,
+          retirementCollect: {
+            counter.record(workIsIdle: work.isIdle)
+            return fixture.liveFacts
+          })
+        let ticket = try InstallerJobTicket(
+          bindingDigest: fixture.package.bindingDigest, selection: AuroraInstallationSelection())
+        let startRequest = InstallerJobStartRequest(
+          ticket: ticket, operation: "install",
+          installConf: try InstallConf(encrypt: true, lane: "stable").serializedData)
+        XCTAssertTrue(try server.jobs.begin(startRequest, initiatingUID: 501))
+        try server.jobs.admitted(ticket.identifier, package: fixture.package)
+        let failure = NativeInstallerExecutionError.engineFailed(
+          EngineFailureReport(
+            notice: EngineFailureNotice(
+              reason: .unclassified, exitStatus: 1, diskUnchanged: false,
+              summary: "APFS resize failed."),
+            redactedStandardErrorTail: ""))
+        _ = server.jobs.finish(ticket.identifier, result: .failure(failure))
+
+        let endpoint = ClosedEngineXPCServiceEndpoint(server: server, initiatingUID: 501)
+        let abandonData = try JSONEncoder().encode(InstallerJobAbandonRequest(ticket: ticket))
+        let error: NSError? = await withCheckedContinuation { continuation in
+          endpoint.abandonJob(request: abandonData) { _, err in continuation.resume(returning: err) }
+        }
+        XCTAssertNil(error)
+        XCTAssertEqual(counter.calls, 1)
+        XCTAssertTrue(counter.sawBusy)
+        XCTAssertTrue(work.isIdle)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.journal.path))
+      }
     }
 
     private final class Fixture: @unchecked Sendable {
