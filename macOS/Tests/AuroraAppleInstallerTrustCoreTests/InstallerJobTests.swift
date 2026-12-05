@@ -952,8 +952,10 @@
       let sameBootReq = try self.request()
       XCTAssertTrue(try sameBootReg.begin(sameBootReq, initiatingUID: 501))
       let sameBootFile = sameBootReq.ticket.identifier.uuidString.lowercased() + ".json"
-      let src = scratch.appendingPathComponent("installation-jobs").appendingPathComponent(sameBootFile)
-      let dst = root.appendingPathComponent("installation-jobs").appendingPathComponent(sameBootFile)
+      let src = scratch.appendingPathComponent("installation-jobs")
+        .appendingPathComponent(sameBootFile)
+      let dst = root.appendingPathComponent("installation-jobs")
+        .appendingPathComponent(sameBootFile)
       try FileManager.default.copyItem(at: src, to: dst)
       XCTAssertEqual(chmod(dst.path, 0o600), 0)
 
@@ -977,7 +979,8 @@
       XCTAssertEqual(afterReject.phase, .interrupted)
 
       // Abandoning priorReq does NOT release sameBootReq's hold either.
-      _ = try restarted.abandon(InstallerJobAbandonRequest(ticket: priorReq.ticket), initiatingUID: 501)
+      _ = try restarted.abandon(
+        InstallerJobAbandonRequest(ticket: priorReq.ticket), initiatingUID: 501)
       XCTAssertFalse(work.beginReplacement(token: "replacement"))
     }
 
