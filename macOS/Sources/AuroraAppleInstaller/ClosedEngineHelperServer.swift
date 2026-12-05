@@ -170,6 +170,8 @@
     private let removalAdminValidator: @Sendable (MachineOwnerAuthorization) throws -> Void
     private let espDisks: any InstallConfESPDiskOperating
     private let selfUninstaller: any HelperSelfUninstalling
+    private let retirementCollect:
+      @Sendable () throws -> NativeAPFSStartJournalRetirement.LiveDiskFacts
     /// Jobs and replacement share this state; see `HelperWorkState`.
     nonisolated let work: HelperWorkState
     nonisolated let jobs: InstallerJobRegistry
@@ -204,6 +206,7 @@
       }
       removalAdminValidator = requireRemovalAdministrator
       espDisks = DiskutilInstallConfESPOperator()
+      retirementCollect = { try NativeAPFSStartJournalRetirement.LiveDiskFacts.live() }
     }
 
     init(
@@ -219,7 +222,11 @@
       work: HelperWorkState = HelperWorkState(),
       retryEligibility: (@Sendable (InstallerJobPlanIdentity) -> Bool)? = nil,
       currentBootSessionUUID: (@Sendable () -> String?)? = nil,
-      currentBootTime: (@Sendable () -> Date?)? = nil
+      currentBootTime: (@Sendable () -> Date?)? = nil,
+      retirementCollect:
+        @escaping @Sendable () throws -> NativeAPFSStartJournalRetirement.LiveDiskFacts = {
+          try NativeAPFSStartJournalRetirement.LiveDiskFacts.live()
+        }
     ) {
       self.workingDirectory = workingDirectory
       self.executor = executor
@@ -234,6 +241,7 @@
       self.removalCollect = removalCollect
       self.removalAdminValidator = removalAdminValidator
       self.espDisks = espDisks
+      self.retirementCollect = retirementCollect
     }
 
     /// Run once when the helper starts, before it accepts a connection:
@@ -241,6 +249,14 @@
     /// removed. Each holds a full payload.
     public nonisolated func removeUnusedImports() {
       jobs.removeUnusedPackages()
+    }
+
+    nonisolated func retireUnmutatedAPFSStartJournal(
+      for identity: InstallerJobPlanIdentity, retirement: UUID
+    ) {
+      _ = NativeAPFSStartJournalRetirement.retireAfterAbandonIfUnmutated(
+        identity: identity, in: workingDirectory, retirement: retirement,
+        collect: retirementCollect)
     }
 
     /// Run once when the helper starts, before it accepts a connection:
@@ -1080,7 +1096,22 @@
         if let cleanup = try jobs.abandon(request, initiatingUID: initiatingUID) {
           try? FileManager.default.removeItem(at: cleanup)
         }
-        reply(try JSONEncoder().encode(snapshot), nil)
+        let encoded = try JSONEncoder().encode(snapshot)
+        if snapshot.phase == .failed, let identity = snapshot.plan,
+          !server.isRetiring, (try? server.work.beginJob()) != nil
+        {
+          let server = server
+          let retirement = request.ticket.identifier
+          Task.detached {
+            do {
+              defer { server.work.endJob() }
+              server.retireUnmutatedAPFSStartJournal(for: identity, retirement: retirement)
+            }
+            reply(encoded, nil)
+          }
+        } else {
+          reply(encoded, nil)
+        }
       } catch {
         reply(nil, InstallerJobXPCCodec.serviceError(error))
       }
