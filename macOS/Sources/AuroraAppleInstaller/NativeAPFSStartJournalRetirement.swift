@@ -18,12 +18,17 @@
       }
     }
 
+    private struct FailureSummary: Decodable {
+      let diskUnchanged: Bool
+    }
+
     private struct JobRecordSummary: Decodable {
       let format: Int
       let identifier: UUID
       let bindingDigest: String
       let phase: InstallerJobPhase
       let plan: InstallerJobPlanIdentity?
+      let failure: FailureSummary?
       let abandonedAt: Date?
     }
 
@@ -77,7 +82,20 @@
       else { return false }
       defer { _ = flock(journalFD, LOCK_UN) }
 
-      guard let bytes = readAll(journalFD, size: Int(opened.st_size)), bytes.last == 0x0A,
+      // Re-verify after acquiring flock to close any cross-process inode-swap TOCTOU.
+      var lockedOpened = stat()
+      var lockedNamed = stat()
+      guard fstat(journalFD, &lockedOpened) == 0,
+        fstatat(dirFD, name, &lockedNamed, AT_SYMLINK_NOFOLLOW) == 0,
+        lockedOpened.st_mode & S_IFMT == S_IFREG, lockedOpened.st_uid == owner,
+        lockedOpened.st_mode & 0o077 == 0, lockedOpened.st_nlink == 1,
+        lockedOpened.st_dev == lockedNamed.st_dev, lockedOpened.st_ino == lockedNamed.st_ino,
+        lockedOpened.st_dev == opened.st_dev, lockedOpened.st_ino == opened.st_ino,
+        lockedOpened.st_size > 0,
+        lockedOpened.st_size <= NativeInstallerExecutor.maximumTranscriptBytes
+      else { return false }
+
+      guard let bytes = readAll(journalFD, size: Int(lockedOpened.st_size)), bytes.last == 0x0A,
         let (inventory, plan) = validatedAPFSStartOnly(bytes, identity: identity),
         hasNoDiskStageEvidence(in: journalsDir, journalName: name),
         let live = try? collect(),
@@ -294,7 +312,8 @@
       }
       return !records.contains {
         $0.phase == .interrupted
-          || ($0.phase == .failed && $0.bindingDigest == identity.bindingDigest)
+          || ($0.phase == .failed && $0.bindingDigest == identity.bindingDigest
+            && $0.failure?.diskUnchanged != true)
       }
     }
 

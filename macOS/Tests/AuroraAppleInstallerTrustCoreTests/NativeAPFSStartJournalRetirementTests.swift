@@ -187,20 +187,34 @@
       XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.journal.path))
 
       // Remove the interrupted job, but add a newer un-abandoned .failed job for the same
-      // binding -> stale abandoned record must NOT authorize retiring it.
+      // binding (diskUnchanged=false and nil) -> stale abandoned record must NOT authorize
+      // retiring it.
       try FileManager.default.removeItem(
         at: fixture.root.appendingPathComponent("installation-jobs/\(interruptedName)"))
-      let activeFailedName = try fixture.writeJobRecord(
-        in: "installation-jobs", phase: .failed, abandonedAt: nil)
+      let activeFailedNil = try fixture.writeJobRecord(
+        in: "installation-jobs", phase: .failed, abandonedAt: nil, diskUnchanged: nil)
       XCTAssertFalse(
         NativeAPFSStartJournalRetirement.retireIfAbandonedAndUnmutated(
           for: fixture.package, in: fixture.root, owner: geteuid(),
           collect: { fixture.liveFacts }))
       XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.journal.path))
-
-      // Remove the un-abandoned failed job; mutated disk still refuses.
       try FileManager.default.removeItem(
-        at: fixture.root.appendingPathComponent("installation-jobs/\(activeFailedName)"))
+        at: fixture.root.appendingPathComponent("installation-jobs/\(activeFailedNil)"))
+
+      let activeFailedMut = try fixture.writeJobRecord(
+        in: "installation-jobs", phase: .failed, abandonedAt: nil, diskUnchanged: false)
+      XCTAssertFalse(
+        NativeAPFSStartJournalRetirement.retireIfAbandonedAndUnmutated(
+          for: fixture.package, in: fixture.root, owner: geteuid(),
+          collect: { fixture.liveFacts }))
+      XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.journal.path))
+      try FileManager.default.removeItem(
+        at: fixture.root.appendingPathComponent("installation-jobs/\(activeFailedMut)"))
+
+      // A lingering pre-disk non-mutating failure (diskUnchanged == true, e.g. mistyped
+      // password) must NOT block retiring the abandoned APFS-start journal.
+      let preDiskFailed = try fixture.writeJobRecord(
+        in: "installation-jobs", phase: .failed, abandonedAt: nil, diskUnchanged: true)
       fixture.snapshot.partitions[1].size -= 4096
       XCTAssertFalse(
         NativeAPFSStartJournalRetirement.retireIfAbandonedAndUnmutated(
@@ -208,13 +222,15 @@
           collect: { fixture.liveFacts }))
       XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.journal.path))
 
-      // Restore the exact pre-mutation layout -> retires cleanly.
+      // Restore the exact pre-mutation layout -> retires cleanly despite pre-disk failure.
       fixture.snapshot = fixture.originalDisk.snapshot
       XCTAssertTrue(
         NativeAPFSStartJournalRetirement.retireIfAbandonedAndUnmutated(
           for: fixture.package, in: fixture.root, owner: geteuid(),
           collect: { fixture.liveFacts }))
       XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.journal.path))
+      try FileManager.default.removeItem(
+        at: fixture.root.appendingPathComponent("installation-jobs/\(preDiskFailed)"))
     }
 
     func testRetirementMovesSidecarsBeforeJournalAndRecoversForNewSourceOwner() throws {
@@ -592,14 +608,19 @@
 
       @discardableResult
       func writeJobRecord(
-        in subdir: String, phase: InstallerJobPhase, abandonedAt: Date?
+        in subdir: String, phase: InstallerJobPhase, abandonedAt: Date?,
+        diskUnchanged: Bool? = nil
       ) throws -> String {
+        struct SyntheticFailure: Encodable {
+          let diskUnchanged: Bool
+        }
         struct SyntheticRecord: Encodable {
           let format: Int
           let identifier: UUID
           let bindingDigest: String
           let phase: InstallerJobPhase
           let plan: InstallerJobPlanIdentity
+          let failure: SyntheticFailure?
           let abandonedAt: Date?
         }
         let dir = root.appendingPathComponent(subdir, isDirectory: true)
@@ -612,7 +633,8 @@
         let url = dir.appendingPathComponent(name)
         let record = SyntheticRecord(
           format: 1, identifier: id, bindingDigest: package.bindingDigest, phase: phase,
-          plan: identity, abandonedAt: abandonedAt)
+          plan: identity, failure: diskUnchanged.map(SyntheticFailure.init),
+          abandonedAt: abandonedAt)
         try JSONEncoder().encode(record).write(to: url)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         return name
