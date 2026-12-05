@@ -374,7 +374,8 @@
         let endpoint = ClosedEngineXPCServiceEndpoint(server: restartedServer, initiatingUID: 501)
         let abandonData = try JSONEncoder().encode(InstallerJobAbandonRequest(ticket: ticket))
         let error: NSError? = await withCheckedContinuation { continuation in
-          endpoint.abandonJob(request: abandonData) { _, err in continuation.resume(returning: err) }
+          endpoint.abandonJob(request: abandonData) { _, err in continuation.resume(returning: err)
+          }
         }
         XCTAssertNil(error)
         XCTAssertEqual(counter.calls, 0)
@@ -417,7 +418,8 @@
         let endpoint = ClosedEngineXPCServiceEndpoint(server: server, initiatingUID: 501)
         let abandonData = try JSONEncoder().encode(InstallerJobAbandonRequest(ticket: ticket))
         let error: NSError? = await withCheckedContinuation { continuation in
-          endpoint.abandonJob(request: abandonData) { _, err in continuation.resume(returning: err) }
+          endpoint.abandonJob(request: abandonData) { _, err in continuation.resume(returning: err)
+          }
         }
         XCTAssertNil(error)
         XCTAssertEqual(counter.calls, 0)
@@ -458,7 +460,8 @@
         let endpoint = ClosedEngineXPCServiceEndpoint(server: server, initiatingUID: 501)
         let abandonData = try JSONEncoder().encode(InstallerJobAbandonRequest(ticket: ticket))
         let error: NSError? = await withCheckedContinuation { continuation in
-          endpoint.abandonJob(request: abandonData) { _, err in continuation.resume(returning: err) }
+          endpoint.abandonJob(request: abandonData) { _, err in continuation.resume(returning: err)
+          }
         }
         XCTAssertNil(error)
         XCTAssertEqual(counter.calls, 1)
