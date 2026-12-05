@@ -1,5 +1,6 @@
 import AuroraAppleInstallerTrustCore
 import Carbon.HIToolbox
+import IOKit.hid
 
 /// macOS's current keyboard layout as its input source ID, for the installed
 /// system's first boot (`keyboard=` in install.conf). Nil when macOS names
@@ -16,16 +17,20 @@ func currentKeyboardLayout() -> String? {
 /// What macOS's current keyboard layout types on each key, as install.conf's
 /// `keymap=`: any layout macOS has, a custom one too, reaches the first boot's
 /// console. Dead keys type their accent. Nil when the layout has no Unicode
-/// key table, or the keymap can't be carried.
+/// key table, the keymap can't be carried, or the keyboard last typed on
+/// places its keys differently from the built-in one the first boot types on.
 @MainActor
 func currentKeyboardKeymap() -> String? {
   guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
     let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
   else { return nil }
   let table = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
-  // shortcut: the type of the keyboard last typed on, which is an external one's when the owner
-  // used one; read the built-in keyboard's from IOKit when that case comes up.
+  // macOS names only the type of the keyboard last typed on.
   let keyboardType = LMGetKbdType()
+  let lastTypedISO = Int(KBGetLayoutType(Int16(keyboardType))) == Int(kKeyboardISO)
+  guard keymapFitsFirstBoot(lastTypedISO: lastTypedISO, builtInISO: builtInKeyboardIsISO()) else {
+    return nil
+  }
   let levels = [0, shiftKey, optionKey, shiftKey | optionKey]
   return table.withUnsafeBytes { bytes -> String? in
     guard let layout = bytes.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else {
@@ -38,6 +43,34 @@ func currentKeyboardKeymap() -> String? {
     let keymap = entries.joined(separator: " ")
     return InstallConf.isValidKeymap(keymap) ? keymap : nil
   }
+}
+
+/// Whether a keymap read for the keyboard last typed on also fits the one the
+/// first boot types on: the built-in keyboard, when the Mac has one. An ISO
+/// and a non-ISO keyboard put different keys at Linux's KEY_GRAVE and
+/// KEY_102ND (see `linuxKeys`).
+func keymapFitsFirstBoot(lastTypedISO: Bool, builtInISO: Bool?) -> Bool {
+  builtInISO.map { $0 == lastTypedISO } ?? true
+}
+
+/// Whether the Mac's built-in keyboard is ISO, from its HID country code
+/// (13, International ISO): the code Linux's hid-apple reads to place those
+/// keys. Nil when the Mac has no built-in keyboard, or it names no code.
+func builtInKeyboardIsISO() -> Bool? {
+  let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+  let keyboards: [String: Any] = [
+    kIOHIDDeviceUsagePageKey: kHIDPage_GenericDesktop,
+    kIOHIDDeviceUsageKey: kHIDUsage_GD_Keyboard,
+  ]
+  IOHIDManagerSetDeviceMatching(manager, keyboards as CFDictionary)
+  let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> ?? []
+  let isBuiltIn = { (device: IOHIDDevice) in
+    IOHIDDeviceGetProperty(device, kIOHIDBuiltInKey as CFString) as? Bool == true
+  }
+  guard let builtIn = devices.first(where: isBuiltIn),
+    let country = IOHIDDeviceGetProperty(builtIn, kIOHIDCountryCodeKey as CFString) as? Int
+  else { return nil }
+  return country == 13
 }
 
 /// The typing keys' Linux keycodes, by macOS virtual key code. On an ISO
