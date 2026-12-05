@@ -17,8 +17,8 @@ func currentKeyboardLayout() -> String? {
 /// What macOS's current keyboard layout types on each key, as install.conf's
 /// `keymap=`: any layout macOS has, a custom one too, reaches the first boot's
 /// console. Dead keys type their accent. Nil when the layout has no Unicode
-/// key table, the keymap can't be carried, or the keyboard last typed on
-/// places its keys differently from the built-in one the first boot types on.
+/// key table, the keymap can't be carried, or it may not fit the keyboard the
+/// first boot types on (see `keymapFitsFirstBoot`).
 @MainActor
 func currentKeyboardKeymap() -> String? {
   guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
@@ -27,8 +27,8 @@ func currentKeyboardKeymap() -> String? {
   let table = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
   // macOS names only the type of the keyboard last typed on.
   let keyboardType = LMGetKbdType()
-  let lastTypedISO = Int(KBGetLayoutType(Int16(keyboardType))) == Int(kKeyboardISO)
-  guard keymapFitsFirstBoot(lastTypedISO: lastTypedISO, builtInISO: builtInKeyboardIsISO()) else {
+  let geometry = KeyGeometry(layoutType: KBGetLayoutType(Int16(keyboardType)))
+  guard let geometry, keymapFitsFirstBoot(lastTyped: geometry, firstBoot: builtInKeyboard()) else {
     return nil
   }
   let levels = [0, shiftKey, optionKey, shiftKey | optionKey]
@@ -36,7 +36,7 @@ func currentKeyboardKeymap() -> String? {
     guard let layout = bytes.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else {
       return nil
     }
-    let entries = linuxKeys(keyboardType: keyboardType).compactMap { key -> String? in
+    let entries = linuxKeys(geometry).compactMap { key -> String? in
       let typed = levels.map { typedCode(layout, key: key.mac, modifiers: $0, type: keyboardType) }
       return typed.allSatisfy(\.isEmpty) ? nil : "\(key.linux):" + typed.joined(separator: ",")
     }
@@ -45,18 +45,53 @@ func currentKeyboardKeymap() -> String? {
   }
 }
 
-/// Whether a keymap read for the keyboard last typed on also fits the one the
-/// first boot types on: the built-in keyboard, when the Mac has one. An ISO
-/// and a non-ISO keyboard put different keys at Linux's KEY_GRAVE and
-/// KEY_102ND (see `linuxKeys`).
-func keymapFitsFirstBoot(lastTypedISO: Bool, builtInISO: Bool?) -> Bool {
-  builtInISO.map { $0 == lastTypedISO } ?? true
+/// Where a keyboard has its keys: ANSI, ISO and JIS keyboards differ in the
+/// keys Linux reports as KEY_GRAVE, KEY_102ND, KEY_RO and KEY_YEN.
+enum KeyGeometry: Equatable {
+  case ansi, iso, jis
+
+  init?(layoutType: PhysicalKeyboardLayoutType) {
+    switch Int(layoutType) {
+    case Int(kKeyboardANSI): self = .ansi
+    case Int(kKeyboardISO): self = .iso
+    case Int(kKeyboardJIS): self = .jis
+    default: return nil
+    }
+  }
+
+  /// From a keyboard's HID country code (HID 1.11 6.2.1): 13 is International
+  /// (ISO), the code Linux's hid-apple reads to place KEY_GRAVE and KEY_102ND,
+  /// and 15 Japan (Katakana).
+  init(countryCode: Int) {
+    switch countryCode {
+    case 13: self = .iso
+    case 15: self = .jis
+    default: self = .ansi
+    }
+  }
 }
 
-/// Whether the Mac's built-in keyboard is ISO, from its HID country code
-/// (13, International ISO): the code Linux's hid-apple reads to place those
-/// keys. Nil when the Mac has no built-in keyboard, or it names no code.
-func builtInKeyboardIsISO() -> Bool? {
+/// The keyboard the first boot types on: the built-in one, when the Mac has one.
+enum FirstBootKeyboard: Equatable {
+  /// No built-in keyboard: the first boot types on the one macOS typed on.
+  case external
+  /// A built-in keyboard whose geometry macOS doesn't name.
+  case unknown
+  case builtIn(KeyGeometry)
+}
+
+/// Whether a keymap read for the keyboard last typed on fits the keyboard the
+/// first boot types on: only when that one's geometry is known and the same.
+func keymapFitsFirstBoot(lastTyped: KeyGeometry, firstBoot: FirstBootKeyboard) -> Bool {
+  switch firstBoot {
+  case .external: true
+  case .unknown: false
+  case .builtIn(let geometry): geometry == lastTyped
+  }
+}
+
+/// The Mac's built-in keyboard and its geometry, from its HID country code.
+func builtInKeyboard() -> FirstBootKeyboard {
   let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
   let keyboards: [String: Any] = [
     kIOHIDDeviceUsagePageKey: kHIDPage_GenericDesktop,
@@ -67,17 +102,17 @@ func builtInKeyboardIsISO() -> Bool? {
   let isBuiltIn = { (device: IOHIDDevice) in
     IOHIDDeviceGetProperty(device, kIOHIDBuiltInKey as CFString) as? Bool == true
   }
-  guard let builtIn = devices.first(where: isBuiltIn),
-    let country = IOHIDDeviceGetProperty(builtIn, kIOHIDCountryCodeKey as CFString) as? Int
-  else { return nil }
-  return country == 13
+  guard let builtIn = devices.first(where: isBuiltIn) else { return .external }
+  guard let country = IOHIDDeviceGetProperty(builtIn, kIOHIDCountryCodeKey as CFString) as? Int
+  else { return .unknown }
+  return .builtIn(KeyGeometry(countryCode: country))
 }
 
 /// The typing keys' Linux keycodes, by macOS virtual key code. On an ISO
 /// keyboard macOS names the key left of 1 kVK_ISO_Section and the one beside
 /// left Shift kVK_ANSI_Grave; Linux's hid-apple reports them at a PC's
 /// positions, KEY_GRAVE and KEY_102ND.
-private func linuxKeys(keyboardType: UInt8) -> [(mac: Int, linux: Int)] {
+private func linuxKeys(_ geometry: KeyGeometry) -> [(mac: Int, linux: Int)] {
   var keys: [(mac: Int, linux: Int)] = [
     (kVK_ANSI_1, 2), (kVK_ANSI_2, 3), (kVK_ANSI_3, 4), (kVK_ANSI_4, 5), (kVK_ANSI_5, 6),
     (kVK_ANSI_6, 7), (kVK_ANSI_7, 8), (kVK_ANSI_8, 9), (kVK_ANSI_9, 10), (kVK_ANSI_0, 11),
@@ -92,13 +127,12 @@ private func linuxKeys(keyboardType: UInt8) -> [(mac: Int, linux: Int)] {
     (kVK_ANSI_N, 49), (kVK_ANSI_M, 50), (kVK_ANSI_Comma, 51), (kVK_ANSI_Period, 52),
     (kVK_ANSI_Slash, 53), (kVK_Space, 57),
   ]
-  let physical = Int(KBGetLayoutType(Int16(keyboardType)))
-  if physical == Int(kKeyboardISO) {
+  if geometry == .iso {
     keys += [(kVK_ISO_Section, 41), (kVK_ANSI_Grave, 86)]
   } else {
     keys.append((kVK_ANSI_Grave, 41))
   }
-  if physical == Int(kKeyboardJIS) {
+  if geometry == .jis {
     keys += [(kVK_JIS_Underscore, 89), (kVK_JIS_Yen, 124)]
   }
   return keys.sorted { $0.linux < $1.linux }
