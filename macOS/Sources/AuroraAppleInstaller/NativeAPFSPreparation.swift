@@ -581,17 +581,29 @@
       guard validated.plan == approved, validated.completion == .awaitingRecovery else {
         return nil
       }
+      var expectedDigests = [String: String]()
+      for checkpoint in validated.checkpoints {
+        guard expectedDigests[checkpoint.identifier] == nil else { return nil }
+        expectedDigests[checkpoint.identifier] = checkpoint.evidenceDigest
+      }
+      let readRetirementEvidence: (String) throws -> Data = { identifier in
+        guard let digest = expectedDigests[identifier] else {
+          throw NativeRecoveryJournalError.evidenceChanged
+        }
+        return try file.readEvidenceForRetirement(identifier, expectedDigest: digest)
+      }
       do {
         try NativeInstallAdmission.check(
           package: package, journal: transcript,
-          collect: { throw NativeAPFSError.ambiguousMutation }, readEvidence: file.readEvidence)
+          collect: { throw NativeAPFSError.ambiguousMutation },
+          readEvidence: readRetirementEvidence)
       } catch {
         return nil
       }
-      guard let targetBytes = try? file.readEvidence("apfs-target-prepared"),
+      guard let targetBytes = try? readRetirementEvidence("apfs-target-prepared"),
         let target = try? NativeAPFSTargetEvidence.read(targetBytes),
         target.planDigest == approved.planDigest,
-        let installedBytes = try? file.readEvidence("stub-and-esp-installed"),
+        let installedBytes = try? readRetirementEvidence("stub-and-esp-installed"),
         let installed = try? JSONDecoder().decode(
           CompletedInstalledEvidence.self, from: installedBytes),
         installed.planDigest == approved.planDigest,

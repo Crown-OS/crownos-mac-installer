@@ -209,11 +209,74 @@
       }
     }
 
-    /// Moves this journal and all of its sidecars (`<name>.*`) into
+    /// Reads checkpoint evidence for retiring a completed journal, falling back
+    /// to an incomplete retirement directory (one that holds moved sidecars
+    /// without the retired journal itself) only when the file matches
+    /// `expectedDigest`.
+    ///
+    /// This lets a retirement interrupted between moving sidecars and moving
+    /// the active `.jsonl` recover on retry without weakening active-journal
+    /// verification.
+    func readEvidenceForRetirement(_ identifier: String, expectedDigest: String) throws -> Data {
+      let fileName = name + "." + identifier + ".evidence"
+      var active = stat()
+      if fstatat(directory, fileName, &active, AT_SYMLINK_NOFOLLOW) == 0 {
+        let bytes = try readEvidence(identifier)
+        guard SHA256Digest(hashing: bytes).rawValue == expectedDigest else {
+          throw NativeRecoveryJournalError.evidenceChanged
+        }
+        return bytes
+      }
+      guard errno == ENOENT else { throw NativeRecoveryJournalError.evidenceChanged }
+      let retiredRoot = directoryURL.deletingLastPathComponent()
+        .appendingPathComponent("retired-execution-journals", isDirectory: true)
+      let rootFD = open(retiredRoot.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+      guard rootFD >= 0 else { throw NativeRecoveryJournalError.evidenceChanged }
+      defer { close(rootFD) }
+      var rootInfo = stat()
+      guard fstat(rootFD, &rootInfo) == 0, rootInfo.st_uid == owner,
+        rootInfo.st_mode & 0o077 == 0,
+        let children = try? FileManager.default.contentsOfDirectory(atPath: retiredRoot.path)
+      else {
+        throw NativeRecoveryJournalError.evidenceChanged
+      }
+      for child in children.sorted() {
+        let subFD = openat(rootFD, child, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+        guard subFD >= 0 else { continue }
+        defer { close(subFD) }
+        var subInfo = stat()
+        guard fstat(subFD, &subInfo) == 0, subInfo.st_uid == owner,
+          subInfo.st_mode & 0o077 == 0
+        else { continue }
+        var retiredJournal = stat()
+        if fstatat(subFD, name, &retiredJournal, AT_SYMLINK_NOFOLLOW) == 0 || errno != ENOENT {
+          continue
+        }
+        let fd = openat(subFD, fileName, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { continue }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, safe(info, maximum: 1 << 20),
+          let bytes = try? read(fd, bytes: Int(info.st_size)),
+          SHA256Digest(hashing: bytes).rawValue == expectedDigest
+        else { continue }
+        return bytes
+      }
+      throw NativeRecoveryJournalError.evidenceChanged
+    }
+
+    /// Moves all sidecars (`<name>.*`) and then this journal into
     /// `<workingDirectory>/retired-execution-journals/<reason>/`, then puts a
-    /// freshly created, exclusively locked empty journal at `<name>`. Must be
-    /// called inside `transaction`.
-    func retire(reason: String = UUID().uuidString) throws {
+    /// freshly created, exclusively locked empty journal at `<name>`.
+    ///
+    /// Must be called inside `transaction`. Sidecars are moved and fsynced
+    /// strictly before the active `.jsonl` is moved or replaced so an
+    /// interrupted retirement can never leave a zero-byte active journal
+    /// beside stale sidecars.
+    func retire(
+      reason: String = UUID().uuidString,
+      beforeJournalMove: () throws -> Void = {}
+    ) throws {
       _ = try readJournal()
       guard !reason.isEmpty,
         reason.utf8.allSatisfy({
@@ -246,6 +309,13 @@
       else {
         throw NativeRecoveryJournalError.unsafeJournal
       }
+      let entries: [String]
+      do {
+        entries = try FileManager.default.contentsOfDirectory(atPath: directoryURL.path)
+      } catch {
+        throw NativeRecoveryJournalError.writeFailed
+      }
+      let sidecars = entries.filter { $0.hasPrefix(name + ".") }.sorted()
       let temporary = ".fresh-journal-" + UUID().uuidString
       let fresh = try Descriptor(
         openat(
@@ -257,9 +327,17 @@
       guard flock(fresh.value, LOCK_EX | LOCK_NB) == 0, fsync(fresh.value) == 0 else {
         throw NativeRecoveryJournalError.writeFailed
       }
-      let sidecars =
-        (try? FileManager.default.contentsOfDirectory(atPath: directoryURL.path))?
-        .filter { $0.hasPrefix(name + ".") } ?? []
+      for sidecar in sidecars {
+        guard
+          renameat(directory, sidecar, retiredFD.value, sidecar) == 0 || errno == ENOENT
+        else {
+          throw NativeRecoveryJournalError.writeFailed
+        }
+      }
+      guard fsync(directory) == 0, fsync(retiredFD.value) == 0, fsync(rootFD.value) == 0 else {
+        throw NativeRecoveryJournalError.writeFailed
+      }
+      try beforeJournalMove()
       guard renameat(directory, name, retiredFD.value, name) == 0 else {
         throw NativeRecoveryJournalError.writeFailed
       }
@@ -268,13 +346,6 @@
         throw NativeRecoveryJournalError.writeFailed
       }
       installedFresh = true
-      for sidecar in sidecars {
-        guard
-          renameat(directory, sidecar, retiredFD.value, sidecar) == 0 || errno == ENOENT
-        else {
-          throw NativeRecoveryJournalError.writeFailed
-        }
-      }
       guard fsync(directory) == 0, fsync(retiredFD.value) == 0, fsync(rootFD.value) == 0 else {
         throw NativeRecoveryJournalError.writeFailed
       }
