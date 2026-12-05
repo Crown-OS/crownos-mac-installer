@@ -449,6 +449,107 @@ class RemoteFileRanges(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_content_range_leading_zeros_accepted_in_probe_and_block(self):
+        payload = b"0123456789abcdef"
+
+        def open_url(request, **kwargs):
+            if request.get_method() == "HEAD":
+                return _MockResponse(200, {"Content-Length": "0016"})
+            rng = request.get_header("Range")
+            if rng == "bytes=0-0":
+                return _MockResponse(206, {"Content-Range": "bytes 0000-0000/0016"}, payload[:1])
+            return _MockResponse(206, {"Content-Range": " BYTES 0000-0015/0016 "}, payload)
+
+        with mock.patch.object(remotezip.urllib.request, "urlopen", side_effect=open_url):
+            rf = remotezip.RemoteFile(self.URL)
+            self.assertEqual(rf.size, 16)
+            self.assertEqual(rf.pread(4, 0), b"0123")
+            self.assertEqual(rf.pread(4, 12), b"cdef")
+
+    def test_loopback_four_byte_transfer_with_leading_zero_content_range(self):
+        payload = b"ABCD"
+        for send_accept_ranges in (False, True):
+            with self.subTest(send_accept_ranges=send_accept_ranges):
+                class Handler(http.server.BaseHTTPRequestHandler):
+                    protocol_version = "HTTP/1.1"
+
+                    def log_message(self, fmt, *args):
+                        pass
+
+                    def do_HEAD(self):
+                        self.send_response(200)
+                        self.send_header("Content-Length", "0004")
+                        if send_accept_ranges:
+                            self.send_header("Accept-Ranges", "bytes")
+                        self.end_headers()
+
+                    def do_GET(self):
+                        rng = self.headers.get("Range")
+                        lo, hi = (int(x) for x in rng.removeprefix("bytes=").split("-"))
+                        chunk = payload[lo:hi + 1]
+                        self.send_response(206)
+                        self.send_header("Content-Range", f"bytes {lo:04d}-{hi:04d}/{len(payload):04d}")
+                        self.send_header("Content-Length", str(len(chunk)))
+                        self.end_headers()
+                        self.wfile.write(chunk)
+
+                server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    url = f"http://127.0.0.1:{server.server_address[1]}/four.bin"
+                    rf = remotezip.RemoteFile(url)
+                    self.assertEqual(rf.size, 4)
+                    self.assertEqual(rf.pread(4, 0), payload)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    thread.join(timeout=5)
+
+    def test_content_range_malformed_and_out_of_bounds_rejected(self):
+        self.assertTrue(remotezip._content_range_matches("bytes 0000-0003/0016", 0, 3, 16))
+        self.assertTrue(remotezip._content_range_matches("bytes 0000-0000/0016", 0, 0, 16))
+        self.assertTrue(remotezip._content_range_matches("\tBYTES 00-03/016 ", 0, 3, 16))
+        bad_headers = [
+            None,
+            "",
+            "bytes 0000-0004/0016",   # wrong range
+            "bytes 0002-0001/0016",   # start > end
+            "bytes 0000-0016/0016",   # end >= total
+            "bytes 0000-0003/0003",   # end >= total
+            "bytes -0-3/16",          # negative sign
+            "bytes +0-3/16",          # plus sign
+            "bytes 0-3/16\n",         # trailing newline
+            "bytes  0-3/16",          # extra space
+            "bytes 0 - 3/16",         # spaces around dash
+            "bytes a-3/16",           # non-digit
+            "bytes \u0660-\u0663/\u0661\u0666",  # non-ASCII digits
+            "byte\u017f 0-3/16",      # non-ASCII casefold of 's'
+            "bytes 0-3/*",            # unknown complete-length
+            "items 0-3/16",           # wrong unit
+        ]
+        for hdr in bad_headers:
+            with self.subTest(header=hdr):
+                self.assertFalse(remotezip._content_range_matches(hdr, 0, 3, 16))
+
+        # Verify leading-zero headers still enforce body read bounds and mismatched spans.
+        for label, probe_resp in (
+            ("leading_zero_wrong_span", _MockResponse(206, {"Content-Range": "bytes 0000-0001/0016"}, b"a")),
+            ("leading_zero_end_ge_total", _MockResponse(206, {"Content-Range": "bytes 0000-0016/0016"}, b"a")),
+            ("non_ascii_digits", _MockResponse(206, {"Content-Range": "bytes \u0660-\u0660/\u0661\u0666"}, b"a")),
+            ("leading_zero_oversized_body", _MockResponse(206, {"Content-Range": "bytes 0000-0000/0016"}, b"ab")),
+        ):
+            with self.subTest(label=label):
+                def open_url(request, **kwargs):
+                    if request.get_method() == "HEAD":
+                        return _MockResponse(200, {"Content-Length": "16"})
+                    return probe_resp
+
+                with mock.patch.object(remotezip.urllib.request, "urlopen", side_effect=open_url):
+                    with self.assertRaisesRegex(remotezip.RemoteZipError, "does not serve byte ranges"):
+                        remotezip.RemoteFile(self.URL)
+                self.assertTrue(probe_resp.closed)
+
 
 if __name__ == "__main__":
     unittest.main()
