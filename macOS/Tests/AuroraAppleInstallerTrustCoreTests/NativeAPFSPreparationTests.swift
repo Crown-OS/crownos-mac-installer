@@ -278,23 +278,28 @@
       }
     }
 
-    func testAPFSResizeVerificationFailureReportsDiskUnchangedOnlyWhenLayoutMatches() throws {
+    func testAPFSResizeVerificationFailureReportsLayoutMatchSeparatelyFromJournal() throws {
       let unchangedFixture = try InputFixture(kind: "resize")
       defer { unchangedFixture.remove() }
       unchangedFixture.fault = "resize-verify-unchanged"
       XCTAssertThrowsError(try unchangedFixture.prepare()) {
-        XCTAssertEqual(
-          $0 as? APFSResizeVerificationFailure,
-          APFSResizeVerificationFailure(diskUnchanged: true))
+        let expected = APFSResizeVerificationFailure(layoutUnchanged: true)
+        XCTAssertEqual($0 as? APFSResizeVerificationFailure, expected)
+        XCTAssertLessThanOrEqual(
+          expected.summary.count, EngineFailureNotice.maximumSummaryCharacters)
+        XCTAssertTrue(
+          expected.summary.unicodeScalars.allSatisfy { $0.value >= 32 && $0.value < 127 })
       }
+      let unchangedJournal = try Data(contentsOf: unchangedFixture.journal)
+      XCTAssertFalse(NativeInstallAdmission.provesNoMutation(unchangedJournal))
 
       let changedFixture = try InputFixture(kind: "resize")
       defer { changedFixture.remove() }
       changedFixture.fault = "resize-verify-changed"
       XCTAssertThrowsError(try changedFixture.prepare()) {
-        XCTAssertEqual(
-          $0 as? APFSResizeVerificationFailure,
-          APFSResizeVerificationFailure(diskUnchanged: false))
+        let expected = APFSResizeVerificationFailure(layoutUnchanged: false)
+        XCTAssertEqual($0 as? APFSResizeVerificationFailure, expected)
+        XCTAssertFalse(expected.summary.contains("partition layout still matches"))
       }
 
       let otherFixture = try InputFixture(kind: "resize")

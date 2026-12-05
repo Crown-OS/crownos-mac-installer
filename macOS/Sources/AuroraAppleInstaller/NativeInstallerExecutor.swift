@@ -377,16 +377,13 @@
         } catch {
           let network = TransientTransport.isTransient(error)
           let (reason, summary) = Self.executionFailure(error)
-          let verifiedUnchanged =
-            (error as? APFSResizeVerificationFailure)?.diskUnchanged == true
           throw NativeInstallerExecutionError.engineFailed(
             EngineFailureReport(
               notice: EngineFailureNotice(
                 reason: network ? .networkUnavailable : reason,
                 exitStatus: 1,
-                diskUnchanged: verifiedUnchanged
-                  || journalProvesNoMutation(
-                    journal, identity: RecoveryRetryIdentity(package: package)),
+                diskUnchanged: journalProvesNoMutation(
+                  journal, identity: RecoveryRetryIdentity(package: package)),
                 summary: network ? Self.networkSummary : summary),
               redactedStandardErrorTail: EngineStandardErrorRedactor.redact(
                 Data(String(describing: error).utf8), truncated: false,
@@ -527,8 +524,8 @@
       if let shortfall = error as? ApprovedSpaceShortfall {
         return (.approvedSpaceChanged, shortfall.summary)
       }
-      if error is APFSResizeVerificationFailure {
-        return (.apfsVerificationFailed, APFSResizeVerificationFailure.summary)
+      if let verification = error as? APFSResizeVerificationFailure {
+        return (.apfsVerificationFailed, verification.summary)
       }
       let name = errorName(error)
       switch error {

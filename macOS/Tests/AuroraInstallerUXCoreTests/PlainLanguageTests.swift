@@ -550,29 +550,36 @@
     }
 
     func testAPFSVerificationFailureGuidesToRecoveryFirstAid() throws {
+      let matchedSummary =
+        "macOS APFS verification failed before resizing the disk (error -69716). "
+        + "The partition layout still matches the pre-resize snapshot."
+      let matched = PlainLanguage.engineFailure(
+        EngineFailureNotice(
+          reason: .apfsVerificationFailed, exitStatus: 1, diskUnchanged: false,
+          summary: matchedSummary),
+        technicalDetail: "detail")
+      XCTAssertEqual(matched.headline, "macOS couldn’t verify your disk before resizing")
+      XCTAssertTrue(
+        matched.plainDetail.contains("partition layout still matches"), matched.plainDetail)
+      XCTAssertTrue(
+        matched.plainDetail.contains("couldn’t confirm whether disk changes started"),
+        matched.plainDetail)
+      let matchedRemedy = try XCTUnwrap(matched.remedy)
+      XCTAssertTrue(matchedRemedy.contains("Disk Utility"), matchedRemedy)
+      XCTAssertTrue(matchedRemedy.contains("First Aid"), matchedRemedy)
+      XCTAssertTrue(matchedRemedy.contains("macOS Recovery"), matchedRemedy)
+      XCTAssertTrue(matchedRemedy.contains("Completed steps"), matchedRemedy)
+      XCTAssertFalse(matched.replanAvailable)
+
       let summary = "macOS APFS verification failed before resizing the disk (error -69716)."
       let unchanged = PlainLanguage.engineFailure(
         EngineFailureNotice(
           reason: .apfsVerificationFailed, exitStatus: 1, diskUnchanged: true, summary: summary),
         technicalDetail: "detail")
-      XCTAssertEqual(unchanged.headline, "macOS couldn’t verify your disk before resizing")
       XCTAssertEqual(unchanged.plainDetail, summary + " The disk wasn’t changed.")
       let unchangedRemedy = try XCTUnwrap(unchanged.remedy)
-      XCTAssertTrue(unchangedRemedy.contains("Disk Utility"), unchangedRemedy)
       XCTAssertTrue(unchangedRemedy.contains("First Aid"), unchangedRemedy)
-      XCTAssertTrue(unchangedRemedy.contains("macOS Recovery"), unchangedRemedy)
       XCTAssertFalse(unchanged.replanAvailable)
-
-      let unknown = PlainLanguage.engineFailure(
-        EngineFailureNotice(
-          reason: .apfsVerificationFailed, exitStatus: 1, diskUnchanged: false, summary: summary),
-        technicalDetail: "detail")
-      XCTAssertTrue(
-        unknown.plainDetail.contains("couldn’t confirm whether disk changes started"),
-        unknown.plainDetail)
-      let unknownRemedy = try XCTUnwrap(unknown.remedy)
-      XCTAssertTrue(unknownRemedy.contains("First Aid"), unknownRemedy)
-      XCTAssertTrue(unknownRemedy.contains("Completed steps"), unknownRemedy)
     }
 
     func testAPrebootAdminListRefusalTellsHowMacOSRebuildsTheList() throws {

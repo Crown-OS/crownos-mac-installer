@@ -582,14 +582,14 @@
       }
     }
 
-    func testAPFSResizeVerificationFailureClassifiesReasonAndDiskState() async throws {
-      for unchanged in [true, false] {
+    func testAPFSResizeVerificationFailurePreservesJournalBackedDiskState() async throws {
+      for layoutUnchanged in [true, false] {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let executor = closureExecutor(
           fixture,
           files: ShortOfSpaceFilesFixture(
-            prepareError: APFSResizeVerificationFailure(diskUnchanged: unchanged)),
+            prepareError: APFSResizeVerificationFailure(layoutUnchanged: layoutUnchanged)),
           recordMutation: true)
         await assertThrowsErrorAsync(
           try await executor.execute(
@@ -599,8 +599,11 @@
             return XCTFail("Expected a typed APFS verification failure")
           }
           XCTAssertEqual(report.notice.reason, .apfsVerificationFailed)
-          XCTAssertEqual(report.notice.diskUnchanged, unchanged)
+          XCTAssertFalse(report.notice.diskUnchanged)
           XCTAssertTrue(report.notice.summary.contains("-69716"), report.notice.summary)
+          XCTAssertEqual(
+            report.notice.summary.contains("partition layout still matches"),
+            layoutUnchanged)
         }
       }
     }

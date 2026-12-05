@@ -66,15 +66,23 @@
   /// macOS refused to resize the APFS container because APFS verification or
   /// repair failed (`diskutil` error `-69716`).
   public struct APFSResizeVerificationFailure: Error, Equatable, Sendable {
-    /// True only when a post-failure disk snapshot matched the pre-resize layout.
-    public let diskUnchanged: Bool
+    /// True only when a post-failure partition/container snapshot matched the
+    /// pre-resize layout. Kept separate from the journal-backed `diskUnchanged`
+    /// bit because `apfs_preparation_started` has already been recorded.
+    public let layoutUnchanged: Bool
 
-    public init(diskUnchanged: Bool) {
-      self.diskUnchanged = diskUnchanged
+    public init(layoutUnchanged: Bool) {
+      self.layoutUnchanged = layoutUnchanged
     }
 
-    static let summary =
-      "macOS APFS verification failed before resizing the disk (error -69716)."
+    public var summary: String {
+      if layoutUnchanged {
+        return
+          "macOS APFS verification failed before resizing the disk (error -69716). "
+          + "The partition layout still matches the pre-resize snapshot."
+      }
+      return "macOS APFS verification failed before resizing the disk (error -69716)."
+    }
 
     static func matches(_ failure: RemovalFailure) -> Bool {
       failure.message.contains("-69716")
@@ -346,8 +354,8 @@
           } catch let failure as RemovalFailure
             where APFSResizeVerificationFailure.matches(failure)
           {
-            let unchanged = (try? platform.snapshot()) == before
-            throw APFSResizeVerificationFailure(diskUnchanged: unchanged)
+            let layoutUnchanged = (try? platform.snapshot()) == before
+            throw APFSResizeVerificationFailure(layoutUnchanged: layoutUnchanged)
           }
           available = try platform.snapshot()
           var expected = before
