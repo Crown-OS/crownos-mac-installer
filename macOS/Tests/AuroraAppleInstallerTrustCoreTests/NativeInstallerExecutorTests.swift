@@ -582,6 +582,29 @@
       }
     }
 
+    func testAPFSResizeVerificationFailureClassifiesReasonAndDiskState() async throws {
+      for unchanged in [true, false] {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let executor = closureExecutor(
+          fixture,
+          files: ShortOfSpaceFilesFixture(
+            prepareError: APFSResizeVerificationFailure(diskUnchanged: unchanged)),
+          recordMutation: true)
+        await assertThrowsErrorAsync(
+          try await executor.execute(
+            fixture.package, authorization: try machineOwnerAuthorization())
+        ) {
+          guard case .engineFailed(let report) = $0 as? NativeInstallerExecutionError else {
+            return XCTFail("Expected a typed APFS verification failure")
+          }
+          XCTAssertEqual(report.notice.reason, .apfsVerificationFailed)
+          XCTAssertEqual(report.notice.diskUnchanged, unchanged)
+          XCTAssertTrue(report.notice.summary.contains("-69716"), report.notice.summary)
+        }
+      }
+    }
+
     func testPreflightSummaryNamesStageAndCaseWithoutAssociatedValues() {
       enum Probe: Error {
         case plain
