@@ -340,17 +340,33 @@
       }
     }
 
-    /// A 14-inch M5 Pro on macOS 27.2 (system firmware 20457.41.3) takes the
-    /// 26B123 pin whichever loader name /chosen reports.
+    /// A 14-inch M5 Pro on macOS 27.2 / 27.2.1 (system firmware 20457.41.3) takes
+    /// the 26B123 pin whichever loader name /chosen reports, and asks older macOS
+    /// to update.
     func testAnM5ProOn272TakesThe272PinWhicheverLoaderName() throws {
       let sealed = try NativeInspectionPolicy.sealed()
-      for boot in ["mBoot-20457.41.3", "iBoot-20457.41.3"] {
+      for (boot, macOS, recovery) in [
+        ("mBoot-20457.41.3", "27.2", "26.2.123.0.0,0"),
+        ("iBoot-20457.41.3", "27.2", "26.2.123.0.0,0"),
+        ("mBoot-20457.41.3", "27.2.1", "26.2.131.0.0,0"),
+      ] {
         let m5Pro = NativeInspectionHardware(
-          chipID: 0x6050, bootVersion: boot, macOSVersion: "27.2",
-          recoveryVersion: "26.2.123.0.0,0")
+          chipID: 0x6050, bootVersion: boot, macOSVersion: macOS, recoveryVersion: recovery)
         let selection = try choose("apple,j714s", m5Pro, policy: sealed)
-        XCTAssertEqual(selection.version, "27.2", boot)
-        XCTAssertEqual(selection.pin?.build, Self.build, boot)
+        XCTAssertEqual(selection.version, "27.2", "\(boot) \(macOS)")
+        XCTAssertEqual(selection.pin?.build, Self.build, "\(boot) \(macOS)")
+      }
+      for (boot, macOS, recovery) in [
+        ("mBoot-20457.1.29", "27.0.1", "26.1.434.0.0,0"),
+        ("mBoot-20457.41.3", "27.1", "26.2.123.0.0,0"),
+      ] {
+        let older = NativeInspectionHardware(
+          chipID: 0x6050, bootVersion: boot, macOSVersion: macOS, recoveryVersion: recovery)
+        XCTAssertThrowsError(try choose("apple,j714s", older, policy: sealed)) { error in
+          XCTAssertEqual(
+            error as? NativeFirmwareSelectionError, .macOSUpdateRequired(version: "27.2"),
+            "\(boot) \(macOS)")
+        }
       }
     }
 
