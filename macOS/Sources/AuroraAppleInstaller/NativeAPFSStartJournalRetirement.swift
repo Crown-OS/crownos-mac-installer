@@ -33,15 +33,19 @@
     /// Verifies that the journal for `identity` holds only the 3-record header
     /// plus `apfs_preparation_started` (with no checkpoint or stub evidence and
     /// no live writer holding the flock) and that the live disk still matches
-    /// the pre-mutation layout. Only then moves the journal and its sidecars to
-    /// `retired-execution-journals/<retirement>/`.
+    /// the pre-mutation layout, then retires its sidecars and journal.
+    ///
+    /// Sidecars are moved to `retired-execution-journals/<retirement>/` and
+    /// fsynced strictly before the active `.jsonl` journal is moved so an
+    /// interruption can never leave stale sidecars without their journal.
     @discardableResult
     static func retireIfUnmutated(
       identity: InstallerJobPlanIdentity,
       in workingDirectory: URL,
       retirement: UUID = UUID(),
       owner: uid_t = geteuid(),
-      collect: @Sendable () throws -> LiveDiskFacts = { try LiveDiskFacts.live() }
+      collect: @Sendable () throws -> LiveDiskFacts = { try LiveDiskFacts.live() },
+      beforeJournalMove: () -> Bool = { true }
     ) -> Bool {
       guard
         let journalURL = EngineJournalLocator.journalURL(
@@ -83,7 +87,8 @@
       guard
         moveJournalToRetired(
           dirFD: dirFD, journalsDir: journalsDir, name: name,
-          workingDirectory: workingDirectory, retirement: retirement, owner: owner)
+          workingDirectory: workingDirectory, retirement: retirement, owner: owner,
+          beforeJournalMove: beforeJournalMove)
       else { return false }
 
       InstallerLog.record(
@@ -101,7 +106,8 @@
       for package: ImportedEngineHandoffPackage,
       in workingDirectory: URL,
       owner: uid_t = geteuid(),
-      collect: @Sendable () throws -> LiveDiskFacts = { try LiveDiskFacts.live() }
+      collect: @Sendable () throws -> LiveDiskFacts = { try LiveDiskFacts.live() },
+      beforeJournalMove: () -> Bool = { true }
     ) -> Bool {
       guard package.installationIntent == .fresh else { return false }
       let identity = InstallerJobPlanIdentity(package: package)
@@ -111,7 +117,7 @@
       else { return false }
       return retireIfUnmutated(
         identity: identity, in: workingDirectory, retirement: UUID(), owner: owner,
-        collect: collect)
+        collect: collect, beforeJournalMove: beforeJournalMove)
     }
 
     static func liveDiskMatchesPreMutationPlan(
@@ -237,7 +243,8 @@
 
     private static func hasNoDiskStageEvidence(in dirFD: Int32, journalName: String) -> Bool {
       let identifiers = [
-        "apfs-target-prepared", NativeStubVolumes.evidenceIdentifier, "stub-and-esp-installed",
+        "apfs-target-prepared", NativeStubVolumes.evidenceIdentifier,
+        "stub-and-esp-installed", "recovery-handoff-prepared",
       ]
       for identifier in identifiers {
         var info = stat()
@@ -305,7 +312,8 @@
 
     private static func moveJournalToRetired(
       dirFD: Int32, journalsDir: URL, name: String, workingDirectory: URL,
-      retirement: UUID, owner: uid_t
+      retirement: UUID, owner: uid_t,
+      beforeJournalMove: () -> Bool = { true }
     ) -> Bool {
       let retiredRoot = workingDirectory.appendingPathComponent(
         "retired-execution-journals", isDirectory: true)
@@ -332,15 +340,18 @@
         retiredInfo.st_uid == owner, retiredInfo.st_mode & 0o077 == 0
       else { return false }
 
-      let sidecars =
-        (try? FileManager.default.contentsOfDirectory(atPath: journalsDir.path))?
-        .filter { $0.hasPrefix(name + ".") } ?? []
-      guard renameat(dirFD, name, retiredFD, name) == 0 else { return false }
+      guard
+        let entries = try? FileManager.default.contentsOfDirectory(atPath: journalsDir.path)
+      else { return false }
+      let sidecars = entries.filter { $0.hasPrefix(name + ".") }.sorted()
       for sidecar in sidecars {
         guard renameat(dirFD, sidecar, retiredFD, sidecar) == 0 || errno == ENOENT else {
           return false
         }
       }
+      guard fsync(dirFD) == 0, fsync(retiredFD) == 0, fsync(rootFD) == 0 else { return false }
+      guard beforeJournalMove() else { return false }
+      guard renameat(dirFD, name, retiredFD, name) == 0 else { return false }
       return fsync(dirFD) == 0 && fsync(retiredFD) == 0 && fsync(rootFD) == 0
     }
 

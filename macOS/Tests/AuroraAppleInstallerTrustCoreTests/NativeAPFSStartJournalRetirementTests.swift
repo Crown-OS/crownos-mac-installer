@@ -113,8 +113,11 @@
           collect: { checkpointed.liveFacts }))
       XCTAssertTrue(FileManager.default.fileExists(atPath: checkpointed.journal.path))
 
-      // 4-record journal with stray apfs-target-prepared or stub-volumes evidence fails closed.
-      for evidenceName in ["apfs-target-prepared", NativeStubVolumes.evidenceIdentifier] {
+      // 4-record journal with stray checkpoint or stub-volumes evidence fails closed.
+      for evidenceName in [
+        "apfs-target-prepared", NativeStubVolumes.evidenceIdentifier,
+        "stub-and-esp-installed", "recovery-handoff-prepared",
+      ] {
         let withEvidence = try Fixture(kind: "resize")
         defer { withEvidence.remove() }
         _ = try withEvidence.writeAPFSStartOnlyJournal()
@@ -200,6 +203,105 @@
           for: fixture.package, in: fixture.root, owner: geteuid(),
           collect: { fixture.liveFacts }))
       XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.journal.path))
+    }
+
+    func testRetirementMovesSidecarsBeforeJournalAndRecoversForNewSourceOwner() throws {
+      let fixture = try Fixture(kind: "resize")
+      defer { fixture.remove() }
+      let prior = try fixture.writeAPFSStartOnlyJournal()
+      let ownerSuffix = ".native-source-owner.evidence"
+      let activeOwnerURL = URL(fileURLWithPath: fixture.journal.path + ownerSuffix)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: activeOwnerURL.path))
+
+      // Interrupt right after moving sidecars and fsyncing, before moving .jsonl.
+      let firstRetirement = UUID()
+      let firstRetiredDir = fixture.root.appendingPathComponent(
+        "retired-execution-journals/\(firstRetirement.uuidString)", isDirectory: true)
+      var verifiedOrderInsideHook = false
+      let firstResult = NativeAPFSStartJournalRetirement.retireIfUnmutated(
+        identity: fixture.identity, in: fixture.root, retirement: firstRetirement, owner: geteuid(),
+        collect: { fixture.liveFacts },
+        beforeJournalMove: {
+          XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.journal.path))
+          XCTAssertEqual(try? Data(contentsOf: fixture.journal), prior)
+          XCTAssertFalse(
+            FileManager.default.fileExists(
+              atPath: firstRetiredDir.appendingPathComponent(
+                fixture.journal.lastPathComponent
+              ).path))
+          XCTAssertFalse(FileManager.default.fileExists(atPath: activeOwnerURL.path))
+          XCTAssertTrue(
+            FileManager.default.fileExists(
+              atPath: firstRetiredDir.appendingPathComponent(
+                fixture.journal.lastPathComponent + ownerSuffix
+              ).path))
+          verifiedOrderInsideHook = true
+          return false
+        })
+      XCTAssertFalse(firstResult)
+      XCTAssertTrue(verifiedOrderInsideHook)
+
+      // Interrupted retirement leaves the 4-record .jsonl active so fresh
+      // admission cannot treat the binding as empty until retirement finishes.
+      let remaining = try Data(contentsOf: fixture.journal)
+      XCTAssertEqual(remaining, prior)
+      XCTAssertFalse(NativeInstallAdmission.provesNoMutation(remaining))
+      XCTAssertFalse(FileManager.default.fileExists(atPath: activeOwnerURL.path))
+
+      // Retrying sees the active 4-record .jsonl with 0 remaining sidecars and
+      // cleanly moves .jsonl aside.
+      let secondRetirement = UUID()
+      XCTAssertTrue(
+        NativeAPFSStartJournalRetirement.retireIfUnmutated(
+          identity: fixture.identity, in: fixture.root, retirement: secondRetirement,
+          owner: geteuid(), collect: { fixture.liveFacts }))
+      XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.journal.path))
+      XCTAssertFalse(FileManager.default.fileExists(atPath: activeOwnerURL.path))
+      let secondRetiredDir = fixture.root.appendingPathComponent(
+        "retired-execution-journals/\(secondRetirement.uuidString)", isDirectory: true)
+      let secondRetiredJournal = secondRetiredDir.appendingPathComponent(
+        fixture.journal.lastPathComponent)
+      XCTAssertEqual(try Data(contentsOf: secondRetiredJournal), prior)
+
+      // A fresh run at the same binding with a different valid source owner
+      // publishes its new native-source-owner evidence without evidenceChanged.
+      try Data().write(to: fixture.journal)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o600], ofItemAtPath: fixture.journal.path)
+      let newOwnerBytes = try JSONSerialization.data(
+        withJSONObject: [
+          "plan_digest": fixture.approved.planDigest,
+          "owner": "00000000-0000-0000-0000-000000000202",
+        ], options: [.sortedKeys, .withoutEscapingSlashes])
+      do {
+        let freshFile = try NativeInstallJournalFile(
+          url: fixture.journal, package: fixture.package, owner: geteuid())
+        try freshFile.transaction {
+          try freshFile.initialize(fixture.transcript)
+          try freshFile.publishEvidence(newOwnerBytes, identifier: "native-source-owner")
+          XCTAssertEqual(try freshFile.readEvidence("native-source-owner"), newOwnerBytes)
+        }
+      }
+
+      // Verify the same interrupted-retirement recovery through
+      // retireIfAbandonedAndUnmutated.
+      let abandoned = try Fixture(kind: "resize")
+      defer { abandoned.remove() }
+      _ = try abandoned.writeAPFSStartOnlyJournal()
+      try abandoned.writeJobRecord(
+        in: "abandoned-installation-jobs", phase: .failed, abandonedAt: Date())
+      XCTAssertFalse(
+        NativeAPFSStartJournalRetirement.retireIfAbandonedAndUnmutated(
+          for: abandoned.package, in: abandoned.root, owner: geteuid(),
+          collect: { abandoned.liveFacts }, beforeJournalMove: { false }))
+      XCTAssertTrue(FileManager.default.fileExists(atPath: abandoned.journal.path))
+      XCTAssertFalse(
+        FileManager.default.fileExists(atPath: abandoned.journal.path + ownerSuffix))
+      XCTAssertTrue(
+        NativeAPFSStartJournalRetirement.retireIfAbandonedAndUnmutated(
+          for: abandoned.package, in: abandoned.root, owner: geteuid(),
+          collect: { abandoned.liveFacts }))
+      XCTAssertFalse(FileManager.default.fileExists(atPath: abandoned.journal.path))
     }
 
     private final class Fixture: @unchecked Sendable {
