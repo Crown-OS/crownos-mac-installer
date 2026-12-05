@@ -100,7 +100,8 @@ public enum ISPANERestoreImages {
     }
     guard let board = image.boards[machine + "ap"] else {
       throw RestoreFailure(
-        "The restore image \(image.build) carries no camera ANE networks for this Mac (\(machine)).")
+        "The restore image \(image.build) carries no camera ANE networks for this Mac (\(machine))."
+      )
     }
     try require(
       board == machine
