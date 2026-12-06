@@ -52,6 +52,10 @@
     /// (diskutil error -69716: Storage system verify or repair failed). Older
     /// apps show this as unclassified.
     case apfsVerificationFailed = 14
+    /// macOS failed while resizing APFS container structures (diskutil error
+    /// -69606: A problem occurred while resizing APFS Container structures).
+    /// Older apps show this as unclassified.
+    case apfsResizeFailed = 15
 
     private static let macOSUpdatePrefix = "This Mac needs macOS "
     private static let macOSUpdateSuffix = " or later."

@@ -91,6 +91,36 @@
     }
   }
 
+  /// macOS failed while resizing APFS container structures (`diskutil` error
+  /// `-69606`).
+  public struct APFSResizeContainerFailure: Error, Equatable, Sendable {
+    /// True only when a post-failure partition/container snapshot matched the
+    /// pre-resize layout. Kept separate from the journal-backed `diskUnchanged`
+    /// bit because `apfs_preparation_started` has already been recorded and
+    /// APFS may have touched internal container structures before failing.
+    public let layoutUnchanged: Bool
+
+    public init(layoutUnchanged: Bool) {
+      self.layoutUnchanged = layoutUnchanged
+    }
+
+    public var summary: String {
+      if layoutUnchanged {
+        return
+          "macOS failed while resizing APFS container structures (error -69606). "
+          + "Partition sizes match the pre-resize layout, but internal APFS structures could "
+          + "not be confirmed unchanged."
+      }
+      return "macOS failed while resizing APFS container structures (error -69606)."
+    }
+
+    static func matches(_ failure: RemovalFailure) -> Bool {
+      failure.message.range(of: #"(?<!\d)-69606(?!\d)"#, options: .regularExpression) != nil
+        || failure.message.localizedCaseInsensitiveContains(
+          "resizing apfs container structures")
+    }
+  }
+
   struct NativeAPFSFacts: Sendable {
     let deviceIdentifier: String
     let hardware: NativeInspectionHardware
@@ -409,6 +439,11 @@
           {
             let layoutUnchanged = (try? platform.snapshot()) == before
             throw APFSResizeVerificationFailure(layoutUnchanged: layoutUnchanged)
+          } catch let failure as RemovalFailure
+            where APFSResizeContainerFailure.matches(failure)
+          {
+            let layoutUnchanged = (try? platform.snapshot()) == before
+            throw APFSResizeContainerFailure(layoutUnchanged: layoutUnchanged)
           }
           available = try platform.snapshot()
           var expected = before
