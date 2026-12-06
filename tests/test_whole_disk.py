@@ -302,6 +302,17 @@ class WholeDiskImage(unittest.TestCase):
             os.unlink(os.path.join(self.chosen, "asahi," + k))
         self.assertEqual(wd.read_chosen(self.chosen), new)
 
+    def test_chosen_degenerate_aurora_falls_back_to_legacy(self):
+        # Empty, leading-NUL, whitespace, non-ASCII, or malformed aurora,* must not mask valid asahi,*.
+        for bad_esp in (b"", b"\0", b"  \n\0", b"\0" + U["esp"].encode(), b"not-a-uuid\0", b"\xff\xfe\0"):
+            with open(os.path.join(self.chosen, "aurora,efi-system-partition"), "wb") as f:
+                f.write(bad_esp)
+            with open(os.path.join(self.chosen, "aurora,os-fw-version"), "wb") as f:
+                f.write(b"\0ignored")
+            got = wd.read_chosen(self.chosen)
+            self.assertEqual(got["esp"], wd.norm(self.byname["esp"]["uuid"]))
+            self.assertEqual(got["os_fw"], "13.5")
+
     def test_chosen_required(self):
         with self.assertRaisesRegex(wd.Refusal, "device tree"):
             wd.read_chosen(os.path.join(self.dir, "none"))

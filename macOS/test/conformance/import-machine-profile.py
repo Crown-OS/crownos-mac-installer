@@ -43,10 +43,17 @@ def convert(raw, name, description, captured):
     def fw(name, legacy=None, required=True):
         # aura's aurora, name; LEGACY-ASAHI(2027-02-28): profiles and aura builds before the rename
         # carry only the asahi, name (m1n1 for aura).
-        if 'aurora,' + name in chosen:
-            return chosen['aurora,' + name]
+        val = chosen.get('aurora,' + name)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
         old = 'asahi,' + (legacy or name)
-        return chosen[old] if required else chosen.get(old)
+        if required:
+            val = chosen[old]
+            if not isinstance(val, str) or not val.strip():
+                raise KeyError(old)
+            return val.strip()
+        val = chosen.get(old)
+        return val.strip() if isinstance(val, str) and val.strip() else None
     parts = []
     for part in raw['disk']['partitions']:
         if part['type'] not in TYPES:

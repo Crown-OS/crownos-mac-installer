@@ -39,7 +39,7 @@ change whose secure boot UKIs were not rebuilt (the message says what to
 run), 2 not now, 3 internal error.
 """
 import argparse, contextlib, ctypes, errno, fcntl, gzip, hashlib, io, json, logging, os, pathlib, \
-    plistlib, re, shutil, socket, stat, struct, subprocess, sys, tarfile, tempfile, time, zlib
+    plistlib, re, shutil, socket, stat, struct, subprocess, sys, tarfile, tempfile, time, uuid as uuidlib, zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 for cand in (HERE, HERE.parents[1]):
@@ -133,14 +133,18 @@ def file_sha256(path):
 
 # ---------------------------------------------------------------- this Mac
 
-def dt_string(rel, dt=DT):
+def _dt_string_raw(rel, dt=DT):
     try:
-        v = (dt / rel).read_bytes().split(b"\0", 1)[0].decode("ascii").strip() or None
+        return (dt / rel).read_bytes().split(b"\0", 1)[0].decode("ascii").strip() or None
     except (OSError, UnicodeDecodeError):
-        v = None
+        return None
+
+
+def dt_string(rel, dt=DT):
+    v = _dt_string_raw(rel, dt)
     if v is None and rel.startswith("chosen/aurora,"):
         # LEGACY-ASAHI(2027-02-28): aura before the rename writes only the asahi, name.
-        return dt_string("chosen/asahi," + rel[len("chosen/aurora,"):], dt)
+        return _dt_string_raw("chosen/asahi," + rel[len("chosen/aurora,"):], dt)
     return v
 
 
@@ -207,8 +211,11 @@ def mac_chip(dt=DT):
 def os_fw_version(dt=DT):
     """The macOS version of this Mac's stub (OS) firmware, as the boot chain
     reports it (/chosen/aurora,os-fw-version, e.g. 26.6.2)."""
-    v = dt_string("chosen/aurora,os-fw-version", dt)
-    return v if v and re.fullmatch(r"\d+(\.\d+){1,2}", v) else None
+    for rel in ("chosen/aurora,os-fw-version", "chosen/asahi,os-fw-version"):
+        v = _dt_string_raw(rel, dt)
+        if v and re.fullmatch(r"\d+(\.\d+){1,2}", v):
+            return v
+    return None
 
 
 # ---------------------------------------------------------------- the macOS side
@@ -719,7 +726,13 @@ def find_esp(run=subprocess.run, dt=DT, root="/"):
     The device tree's ESP PARTUUID unless a .builder marker says otherwise,
     else /boot/efi or /boot holding m1n1, as mount_sys_esp in asahi-scripts."""
     r = pathlib.Path(root)
-    uuid = dt_string(DT_ESP, dt) or ""
+    uuid_val = _dt_string_raw(DT_ESP, dt)
+    if uuid_val:
+        try:
+            uuidlib.UUID(uuid_val)
+        except ValueError:
+            uuid_val = None
+    uuid = uuid_val or _dt_string_raw("chosen/asahi,efi-system-partition", dt) or ""
     builder = (r / "boot/efi/.builder").exists() or (r / "boot/.builder").exists()
     if uuid and not builder:
         dev = r / "dev/disk/by-partuuid" / uuid.lower()

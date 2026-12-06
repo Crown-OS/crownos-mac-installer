@@ -1294,6 +1294,11 @@ class SelectionTest(Case):
         self.assertEqual(awf.dt_string(awf.DT_ESP, dt), "AAAA-BB")
         (dt / "chosen" / "aurora,efi-system-partition").write_bytes(b"CCCC-DD\0")
         self.assertEqual(awf.dt_string(awf.DT_ESP, dt), "CCCC-DD")
+        # Malformed or degenerate aurora,os-fw-version falls back to valid asahi,os-fw-version.
+        (dt / "chosen" / "asahi,os-fw-version").write_bytes(b"13.5\0")
+        for bad in (b"", b"\0", b"  \0", b"\0ignored", b"not-a-ver\0"):
+            (dt / "chosen" / "aurora,os-fw-version").write_bytes(bad)
+            self.assertEqual(awf.os_fw_version(dt), "13.5")
         self.assertIsNone(awf.mac_board(self.root / "nothing"))
 
     def test_the_source_is_the_stub_versions_restore_image(self):
