@@ -52,7 +52,7 @@
     public private(set) var stagingProgress = [String: ArtifactStagingProgress]()
     public private(set) var journal = LiveInstallJournalModel()
     public private(set) var isBusy = false
-    private var isExecuting = false
+    public private(set) var isExecuting = false
     private var preservingStage1 = false
     /// The space chosen on the Partitions screen; kept across size changes.
     private var planTarget: InstallerPlanTarget?
@@ -160,6 +160,33 @@
     /// The approved plan the engine refused before changing the disk, kept so
     /// a re-plan can start from the size the person chose.
     private var refusedPlan: PlanDisplay?
+    private var installedAuroraBytes: UInt64?
+
+    /// The Startup Options volume name for Recovery instructions.
+    public var recoveryTargetVolumeName: String {
+      if updatingBootLoader,
+        let name = preservedSource.flatMap({ lastHost?.diskLayout?.row($0)?.name }), !name.isEmpty
+      {
+        return name
+      }
+      if let name = recoveryAccount?.target?.volumeName, !name.isEmpty {
+        return name
+      }
+      return "Aurora"
+    }
+
+    /// Size and short volume group ID for the target installation so the user
+    /// can confirm the exact Startup Options volume before shutting down.
+    public var recoveryTargetDetail: String? {
+      var parts: [String] = []
+      if let bytes = installedAuroraBytes, bytes > 0 {
+        parts.append(PlainLanguage.bytes(bytes))
+      }
+      if let uuid = recoveryAccount?.target?.groupUUID, !uuid.isEmpty {
+        parts.append("ID \(String(uuid.prefix(8)))")
+      }
+      return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
     /// Identifies the running payload download watcher. A size change re-plans
     /// the same payload, so the download keeps going across it.
     private var prefetchID = UUID()
@@ -286,6 +313,7 @@
 
       do {
         if try environment.hasPendingInstallation() {
+          let currentOperation = operationID
           hasExecutionStarted = true
           isExecuting = true
           defer { isExecuting = false }
@@ -295,11 +323,28 @@
           let restoration = try await environment.resumeInstallation(
             journal: { [weak self] chunk in
               received.append(chunk)
-              Task { @MainActor in self?.drainJournal(received) }
+              Task { @MainActor in
+                guard let self, self.operationID == currentOperation else { return }
+                self.drainJournal(received)
+              }
+            },
+            preparation: { [weak self] step in
+              Task { @MainActor in
+                guard let self, self.operationID == currentOperation else { return }
+                self.journal.prepare(helperStep: step)
+                self.showPreparation()
+              }
+            },
+            startedAt: { [weak self] started in
+              Task { @MainActor in
+                guard let self, self.operationID == currentOperation else { return }
+                self.installStartedAt = started
+                self.showPreparation()
+              }
             },
             statusDetail: { [weak self] detail in
               Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.operationID == currentOperation else { return }
                 self.journal.updateStatusDetail(detail)
                 self.showPreparation()
               }
@@ -479,6 +524,7 @@
       stopPrefetch()
       planNeedsCheck = false
       draftAllocationBytes = nil
+      installedAuroraBytes = nil
       isEditingSize = false
       allocationNotice = nil
       stagingProgress = [:]
@@ -924,6 +970,9 @@
       let currentOperation = operationID
       let receivedJournal = SessionJournalBuffer()
       let plan = approvedPlan
+      if let plan {
+        installedAuroraBytes = plan.auroraBytes
+      }
       let helper = environment.helperStatus
       // The sheet stays up, locked, while the helper checks the credentials.
       // The Install screen only appears once execution really starts (first
@@ -1227,13 +1276,15 @@
               // No helper was there to look. Shutting down inspects again.
               recoveryAccount = nil
             }
-            phase = .awaitingRecovery(handoff)
+            phase = .awaitingRecovery(
+              resolvedHandoff(handoff, nextAction: completion.nextAction))
           } catch let error where Self.helperUnavailable(error) {
             // The installation finished. The helper that checks it is only
             // retiring, being replaced or busy, which is no failure of the
             // installation; shutting down inspects it again.
             recoveryAccount = nil
-            phase = .awaitingRecovery(handoff)
+            phase = .awaitingRecovery(
+              resolvedHandoff(handoff, nextAction: completion.nextAction))
           } catch {
             recoveryAccount = nil
             phase = .failed(
@@ -1256,6 +1307,21 @@
           )
         )
       }
+    }
+
+    private func resolvedHandoff(
+      _ handoff: HandoffDisplay, nextAction: InstallerNextAction
+    ) -> HandoffDisplay {
+      guard nextAction == .enterRecovery,
+        recoveryAccount?.target != nil || installedAuroraBytes != nil
+      else {
+        return handoff
+      }
+      return HandoffDisplay(
+        headline: handoff.headline,
+        steps: PlainLanguage.recoverySteps(
+          for: [], volumeName: recoveryTargetVolumeName, targetDetail: recoveryTargetDetail),
+        warning: handoff.warning)
     }
 
     /// The helper can't take a request right now: it is retiring after a
@@ -1389,6 +1455,7 @@
       environment.cancelPlanPreparation()
       planNeedsCheck = false
       draftAllocationBytes = nil
+      installedAuroraBytes = nil
       isEditingSize = false
       shutdownMessage = nil
       restartMessage = nil

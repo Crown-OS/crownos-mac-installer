@@ -658,8 +658,20 @@
     func hasPendingInstallation() throws -> Bool
     func resumeInstallation(journal: @escaping @Sendable (Data) -> Void) async throws
       -> InstallerRestorationResult
+    /// `resumeInstallation`, also reporting the helper's preparation steps and
+    /// when the job originally started so a reattached window keeps its elapsed
+    /// timer and preparation progress.
     func resumeInstallation(
       journal: @escaping @Sendable (Data) -> Void,
+      preparation: @escaping @Sendable (String) -> Void,
+      startedAt: @escaping @Sendable (Date) -> Void
+    ) async throws -> InstallerRestorationResult
+    /// `resumeInstallation`, also reporting live status detail updates for the
+    /// active step (such as APFS resize progress).
+    func resumeInstallation(
+      journal: @escaping @Sendable (Data) -> Void,
+      preparation: @escaping @Sendable (String) -> Void,
+      startedAt: @escaping @Sendable (Date) -> Void,
       statusDetail: @escaping @Sendable (String?) -> Void
     ) async throws -> InstallerRestorationResult
     /// What the helper allows for the saved, failed installation: continuing
@@ -798,6 +810,15 @@
         operation: operation, authorization: authorization, encryptLinuxDisk: encryptLinuxDisk,
         journal: journal, preparation: preparation)
     }
+    /// Environments without live status detail report none.
+    public func resumeInstallation(
+      journal: @escaping @Sendable (Data) -> Void,
+      preparation: @escaping @Sendable (String) -> Void,
+      startedAt: @escaping @Sendable (Date) -> Void,
+      statusDetail _: @escaping @Sendable (String?) -> Void
+    ) async throws -> InstallerRestorationResult {
+      try await resumeInstallation(journal: journal, preparation: preparation, startedAt: startedAt)
+    }
     public func cancelPayloadPrefetchOnQuit() { cancelPayloadPrefetch() }
     public func preparePreservedReinstallPlan(
       progress _: @escaping @Sendable (AssetProgressUpdate) -> Void
@@ -827,7 +848,8 @@
     }
     public func resumeInstallation(
       journal: @escaping @Sendable (Data) -> Void,
-      statusDetail _: @escaping @Sendable (String?) -> Void
+      preparation _: @escaping @Sendable (String) -> Void,
+      startedAt _: @escaping @Sendable (Date) -> Void
     ) async throws -> InstallerRestorationResult {
       try await resumeInstallation(journal: journal)
     }
