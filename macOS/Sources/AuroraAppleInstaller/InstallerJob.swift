@@ -1123,6 +1123,7 @@
       let detailObserver = statusDetail ?? Self.statusDetailObserver
       var offset: UInt64 = 0
       var lostConnections = 0
+      var running = false
       var step: String?
       var detail: String?
       var reportedStart = false
@@ -1130,6 +1131,7 @@
         do {
           let snapshot = try await fetch(offset)
           lostConnections = 0
+          running = true
           offset = snapshot.journalOffset
           if !reportedStart, let started = snapshot.startedAt {
             reportedStart = true
@@ -1157,7 +1159,17 @@
             if let transcript = snapshot.transcript { journal?(transcript) }
             return snapshot
           }
-        } catch let error as EngineXPCSubmissionError where error == .connectionFailed {
+        } catch let error as EngineXPCSubmissionError
+          where error == .helperUnresponsive && running
+        {
+          // A helper that has exited fails fast and launchd restarts it, so
+          // silence while the job runs means macOS is busy, as during the
+          // fsck_apfs that stalls the Mac before an APFS resize. The job keeps
+          // running whatever the app does; giving up would only advise a quit.
+          try await sleep(.seconds(1))
+        } catch let error as EngineXPCSubmissionError
+          where error == .connectionFailed || error == .helperUnresponsive
+        {
           lostConnections += 1
           guard lostConnections <= 8 else { throw InstallerJobError.unavailable }
           try await sleep(.seconds(1))

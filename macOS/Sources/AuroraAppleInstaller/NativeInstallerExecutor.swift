@@ -202,6 +202,9 @@
               ?? "The preserved installation did not complete.")
         }
       }
+      if operation == .install, package.installationIntent == .fresh {
+        _ = apfsPreparer.retireCompletedJournalIfRemoved(package, journal: journal)
+      }
       let resumesNativePreparation =
         operation == .retryRecoveryAuthorization
         && nativeDiskPreparationRetryEligible(
@@ -543,6 +546,9 @@
       }
       if let shortfall = error as? ApprovedSpaceShortfall {
         return (.approvedSpaceChanged, shortfall.summary)
+      }
+      if let verification = error as? APFSResizeVerificationFailure {
+        return (.apfsVerificationFailed, verification.summary)
       }
       let name = errorName(error)
       switch error {
