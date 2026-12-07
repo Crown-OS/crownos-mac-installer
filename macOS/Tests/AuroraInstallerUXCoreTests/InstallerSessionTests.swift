@@ -1057,6 +1057,93 @@
       await operation.value
     }
 
+    func testOutOfOrderStatusDetailDropsStaleUpdateAfterNilClear() async throws {
+      let environment = MockInstallerEnvironment()
+      environment.executeResults = [
+        .failure(EngineXPCSubmissionError.machineOwnerCredentialsRejected),
+        .success(MockInstallerEnvironment.recoveryCompletion),
+      ]
+      let session = await ready(environment)
+      let gate = OperationGate()
+      environment.executeGate = gate
+      session.presentInstallCredentials()
+      let firstAuth = try authorization()
+      let operation = Task { await session.submit(firstAuth) }
+      await gate.waitUntilEntered()
+
+      let activeOperation = session.operationID
+      let sequencer = SessionStatusDetailSequencer()
+      let initialSeq = sequencer.next()
+      let staleShrinkSeq = sequencer.next()
+      let clearSeq = sequencer.next()
+
+      session.applyStatusDetail(
+        "Shrinking macOS container (20%)…", sequence: initialSeq, operation: activeOperation)
+      guard case .installing(let first) = session.phase else {
+        return XCTFail("Expected installing state, got \(session.phase)")
+      }
+      XCTAssertEqual(first.statusDetail, "Shrinking macOS container (20%)…")
+
+      // Deliver the later nil clear before the earlier 40% update.
+      session.applyStatusDetail(nil, sequence: clearSeq, operation: activeOperation)
+      session.applyStatusDetail(
+        "Shrinking macOS container (40%)…", sequence: staleShrinkSeq, operation: activeOperation)
+      guard case .installing(let afterStale) = session.phase else {
+        return XCTFail("Expected installing state, got \(session.phase)")
+      }
+      XCTAssertNil(afterStale.statusDetail)
+
+      // A mismatched operation ID is also dropped even with a higher sequence.
+      session.applyStatusDetail(
+        "Shrinking macOS container (90%)…", sequence: clearSeq + 10, operation: UUID())
+      guard case .installing(let afterForeign) = session.phase else {
+        return XCTFail("Expected installing state, got \(session.phase)")
+      }
+      XCTAssertNil(afterForeign.statusDetail)
+
+      await gate.release()
+      await operation.value
+      XCTAssertFalse(session.hasExecutionStarted)
+
+      // Starting another execution on the same session resets latestStatusDetailSequence.
+      let secondGate = OperationGate()
+      environment.executeGate = secondGate
+      environment.statusDetails = []
+      let secondAuth = try authorization()
+      let secondOp = Task { await session.submit(secondAuth) }
+      await secondGate.waitUntilEntered()
+      XCTAssertEqual(session.latestStatusDetailSequence, 0)
+      session.applyStatusDetail(
+        "Checking macOS container…", sequence: 1, operation: session.operationID)
+      guard case .installing(let restarted) = session.phase else {
+        return XCTFail("Expected installing state, got \(session.phase)")
+      }
+      XCTAssertEqual(restarted.statusDetail, "Checking macOS container…")
+      await secondGate.release()
+      await secondOp.value
+
+      // Resume path uses the same per-operation sequencing and drops stale updates.
+      let resumeEnv = MockInstallerEnvironment()
+      resumeEnv.pendingInstallation = true
+      let resumeGate = OperationGate()
+      resumeEnv.resumeGate = resumeGate
+      resumeEnv.resumeStatusDetails = ["Shrinking macOS container (40%)…", nil]
+      let resumedSession = InstallerSession(environment: resumeEnv)
+      let resumeTask = Task { await resumedSession.inspect() }
+      await resumeGate.waitUntilEntered()
+      await waitUntil { resumedSession.latestStatusDetailSequence == 2 }
+      let resumedOperation = resumedSession.operationID
+      // Both callbacks used sequences 1 and 2, so replaying sequence 1 is ignored.
+      resumedSession.applyStatusDetail(
+        "Shrinking macOS container (40%)…", sequence: 1, operation: resumedOperation)
+      guard case .installing(let resumedProgress) = resumedSession.phase else {
+        return XCTFail("Expected installing state, got \(resumedSession.phase)")
+      }
+      XCTAssertNil(resumedProgress.statusDetail)
+      await resumeGate.release()
+      await resumeTask.value
+    }
+
     func testCredentialRejectionReopensTheSheet() async throws {
       let environment = MockInstallerEnvironment()
       environment.executeResults = [
@@ -2150,6 +2237,7 @@
     var resumeGate: OperationGate?
     var resumeStartedAt: Date?
     var resumePreparationSteps: [String] = []
+    var resumeStatusDetails: [String?] = []
     private(set) var resumeCount = 0
     var startOverAvailable = false
     var startOverError: (any Error)?
@@ -2170,6 +2258,16 @@
       -> InstallerRestorationResult
     {
       try await resumeInstallation(journal: journal, preparation: { _ in }, startedAt: { _ in })
+    }
+    func resumeInstallation(
+      journal: @escaping @Sendable (Data) -> Void,
+      preparation: @escaping @Sendable (String) -> Void,
+      startedAt: @escaping @Sendable (Date) -> Void,
+      statusDetail: @escaping @Sendable (String?) -> Void
+    ) async throws -> InstallerRestorationResult {
+      for detail in resumeStatusDetails { statusDetail(detail) }
+      return try await resumeInstallation(
+        journal: journal, preparation: preparation, startedAt: startedAt)
     }
     func resumeInstallation(
       journal: @escaping @Sendable (Data) -> Void,

@@ -59,6 +59,88 @@
       XCTAssertNil(parser.parse("[ - 0%..10%..20%..30%.. ]"))
     }
 
+    func testAPFSResizeProgressParserKeepsCompletedPhasesMonotonic() {
+      var parser = APFSResizeProgressParser()
+      XCTAssertEqual(parser.parse("Modifying partition map"), "Updating partition map…")
+      XCTAssertNil(parser.parse("[ + 40% ]"))
+      XCTAssertNil(parser.parse("[ + 0%..10%..20%..80%.. ]"))
+      XCTAssertNil(parser.parse("Shrinking APFS Container"))
+      XCTAssertNil(parser.parse("Verifying storage system"))
+      XCTAssertNil(parser.parse("Started APFS operation"))
+      XCTAssertEqual(parser.parse("Finished APFS operation"), "Finished resizing macOS container")
+      XCTAssertNil(parser.parse("[ + 40% ]"))
+      XCTAssertNil(parser.parse("Modifying partition map"))
+
+      var fresh = APFSResizeProgressParser()
+      XCTAssertEqual(
+        ["Modifying partition map", "Finished APFS operation", "[ + 40% ]"].compactMap {
+          fresh.parse($0)
+        },
+        [
+          "Updating partition map…",
+          "Finished resizing macOS container",
+        ])
+    }
+
+    func testAPFSResizeProgressParserRejectsMalformedPercentageTokens() {
+      let malformed = [
+        "[-5%]",
+        "[ -5% ]",
+        "[12.5%]",
+        "[ 12.5% ]",
+        "[.5%]",
+        "[ .5% ]",
+        "[+40%]",
+        "[ +40% ]",
+        "[12..5%]",
+        "[ 0%..-5% ]",
+        "[ 0%..12.5% ]",
+        "[101%]",
+        "[40%%]",
+        "[40%.5]",
+        "[40%x]",
+        "[%]",
+        "[abc40%]",
+      ]
+      for line in malformed {
+        var parser = APFSResizeProgressParser()
+        XCTAssertNil(parser.parse(line), "Expected malformed token \(line) to be rejected")
+      }
+
+      for (line, expected) in [
+        ("[ + 40% ]", "Shrinking macOS container (40%)…"),
+        ("[ 40% ]", "Shrinking macOS container (40%)…"),
+        ("[40%]", "Shrinking macOS container (40%)…"),
+        ("[ / 0%..10%..20%..100% ]", "Shrinking macOS container (100%)…"),
+      ] {
+        var parser = APFSResizeProgressParser()
+        XCTAssertEqual(parser.parse(line), expected, "Expected valid token \(line) to parse")
+      }
+    }
+
+    func testStreamingResizeClassifiesAPFSResizeVerificationFailure() throws {
+      let fixture = try InputFixture(kind: "resize")
+      defer { fixture.remove() }
+      var streaming = fixture.platform
+      streaming.streamingCommand = { _, onLine in
+        onLine("Verifying storage system")
+        throw RemovalFailure(
+          message: "Error: -69716: Storage system verify or repair failed (-69716)")
+      }
+      let execution = NativeAPFSExecution(
+        package: fixture.package, owner: geteuid(), approved: fixture.approved,
+        metadata: fixture.metadata, firmware: fixture.firmware, platform: streaming)
+      XCTAssertThrowsError(
+        try execution.prepareTarget(
+          journal: fixture.journal, authorization: fixture.authorization,
+          sourceBootstrap: fixture.sourceBootstrap, onProgress: nil)
+      ) {
+        XCTAssertEqual(
+          $0 as? APFSResizeVerificationFailure,
+          APFSResizeVerificationFailure(layoutUnchanged: true))
+      }
+    }
+
     func testResizeStreamsParsedProgressToInstallerLogAndCallback() throws {
       let fixture = try InputFixture(kind: "resize")
       defer { fixture.remove() }

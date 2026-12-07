@@ -11,12 +11,16 @@
   /// Parses `diskutil apfs resizeContainer` standard output lines into short,
   /// plain-language status updates and drops consecutive duplicates.
   public struct APFSResizeProgressParser: Sendable {
-    private enum Phase: Sendable {
+    private enum Phase: Int, Comparable, Sendable {
       case idle
       case verifying
       case shrinking
       case updatingPartitionMap
       case finished
+
+      static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs.rawValue < rhs.rawValue
+      }
     }
 
     private var phase: Phase = .idle
@@ -41,26 +45,34 @@
     }
 
     private mutating func parseLine(_ line: String) -> String? {
+      guard phase != .finished else { return nil }
+
       if let percent = Self.progressBarPercent(line) {
-        if phase == .verifying {
+        switch phase {
+        case .verifying:
           return percent > 0
             ? "Checking macOS container (\(percent)%)…" : "Checking macOS container…"
-        }
-        phase = .shrinking
-        if let highest = highestShrinkPercent, percent < highest {
+        case .updatingPartitionMap, .finished:
           return nil
+        case .idle, .shrinking:
+          phase = .shrinking
+          if let highest = highestShrinkPercent, percent < highest {
+            return nil
+          }
+          if percent > 0 {
+            highestShrinkPercent = percent
+            return "Shrinking macOS container (\(percent)%)…"
+          }
+          return highestShrinkPercent == nil ? "Shrinking macOS container…" : nil
         }
-        if percent > 0 {
-          highestShrinkPercent = percent
-          return "Shrinking macOS container (\(percent)%)…"
-        }
-        return highestShrinkPercent == nil ? "Shrinking macOS container…" : nil
       }
 
       if line.hasPrefix("Started APFS operation") {
+        guard phase == .idle else { return nil }
         return "Preparing to resize macOS container…"
       }
       if line.hasPrefix("Aligning shrink delta") || line.hasPrefix("Determined the minimum size") {
+        guard phase == .idle else { return nil }
         return "Aligning container size…"
       }
       if line.hasPrefix("Verifying the startup volume")
@@ -70,6 +82,7 @@
         || line.hasPrefix("Checking the ")
         || line.hasPrefix("Checking volume")
       {
+        guard phase <= .verifying else { return nil }
         phase = .verifying
         return "Checking macOS container…"
       }
@@ -77,10 +90,12 @@
         || line.hasPrefix("Shrinking APFS data structures")
         || line.hasPrefix("Shrinking APFS Container")
       {
+        guard phase <= .shrinking else { return nil }
         phase = .shrinking
         return highestShrinkPercent == nil ? "Shrinking macOS container…" : nil
       }
       if line.hasPrefix("Modifying partition map") {
+        guard phase <= .updatingPartitionMap else { return nil }
         phase = .updatingPartitionMap
         return "Updating partition map…"
       }
@@ -94,23 +109,64 @@
     private static func progressBarPercent(_ line: String) -> Int? {
       guard line.hasPrefix("["), line.hasSuffix("]"), line.contains("%") else { return nil }
       var highest: Int?
-      var index = line.startIndex
-      while index < line.endIndex {
-        guard line[index].isASCII, line[index].isNumber else {
+      var index = line.index(after: line.startIndex)
+      let last = line.index(before: line.endIndex)
+      while index < last {
+        guard line[index] == "%" else {
           index = line.index(after: index)
           continue
         }
-        let start = index
-        while index < line.endIndex, line[index].isASCII, line[index].isNumber {
-          index = line.index(after: index)
+        var start = index
+        while start > line.startIndex {
+          let prev = line.index(before: start)
+          guard line[prev].isASCII, line[prev].isNumber else { break }
+          start = prev
         }
-        if index < line.endIndex, line[index] == "%",
-          let value = Int(line[start..<index]), (0...100).contains(value)
-        {
-          highest = max(highest ?? 0, value)
-        }
+        guard start < index,
+          hasValidPercentPrefix(before: start, in: line),
+          hasValidPercentSuffix(after: index, in: line),
+          let value = Int(line[start..<index]),
+          (0...100).contains(value)
+        else { return nil }
+        highest = max(highest ?? 0, value)
+        index = line.index(after: index)
       }
       return highest
+    }
+
+    private static func hasValidPercentPrefix(before start: String.Index, in line: String) -> Bool {
+      guard start > line.startIndex else { return false }
+      let prev = line.index(before: start)
+      let prevChar = line[prev]
+      if prevChar == "[" || prevChar == " " || prevChar == "\t" {
+        return true
+      }
+      guard prevChar == ".", prev > line.startIndex, line[line.index(before: prev)] == "." else {
+        return false
+      }
+      var dotStart = prev
+      while dotStart > line.startIndex, line[line.index(before: dotStart)] == "." {
+        dotStart = line.index(before: dotStart)
+      }
+      guard dotStart > line.startIndex else { return false }
+      let beforeDots = line[line.index(before: dotStart)]
+      return beforeDots == "%" || beforeDots == " " || beforeDots == "\t" || beforeDots == "["
+    }
+
+    private static func hasValidPercentSuffix(after percentIndex: String.Index, in line: String)
+      -> Bool
+    {
+      let next = line.index(after: percentIndex)
+      guard next < line.endIndex else { return false }
+      let nextChar = line[next]
+      if nextChar == "]" || nextChar == " " || nextChar == "\t" {
+        return true
+      }
+      if nextChar == "." {
+        let afterDot = line.index(after: next)
+        return afterDot == line.endIndex || !line[afterDot].isNumber
+      }
+      return false
     }
   }
 

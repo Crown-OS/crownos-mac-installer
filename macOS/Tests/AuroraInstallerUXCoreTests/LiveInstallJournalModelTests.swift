@@ -152,6 +152,7 @@
       XCTAssertTrue(model.feed.isEmpty)
       XCTAssertNil(model.completion)
       XCTAssertNil(model.statusDetail)
+      XCTAssertNil(model.makingRoomStartedAt)
     }
 
     func testStatusDetailPropagatesWithoutChangingTrustValidatedJournalState() throws {
@@ -193,34 +194,68 @@
 
     func testResizeSlowReassuranceOnlyShowsDuringMakingRoomAfterOneMinute() throws {
       let start = Date(timeIntervalSince1970: 1_000)
+      let apfsEntry = start.addingTimeInterval(61)
       var model = LiveInstallJournalModel()
-      // During preparation ("Getting ready"), never shown even past 60 s.
+      model.prepare(helperStep: "stub_files_preflight")
+      // During preparation / preflight, never shown even after 61 s or 120 s.
       XCTAssertFalse(model.display(startedAt: start).isMakingRoomOnDisk)
+      XCTAssertNil(model.makingRoomStartedAt)
+      XCTAssertFalse(
+        model.display(startedAt: start).showsResizeSlowReassurance(at: apfsEntry))
       XCTAssertFalse(
         model.display(startedAt: start).showsResizeSlowReassurance(
           at: start.addingTimeInterval(120)))
 
-      // Once APFS preparation ("Making room on the disk") is active:
+      // Enter APFS preparation after a 61 s preflight: threshold counts from APFS step entry,
+      // not from overall installation start.
       let lines = try JournalFixture.lines()
-      for line in lines.prefix(4) { model.consume(line) }
+      for line in lines.prefix(4) { model.consume(line, at: apfsEntry) }
       let duringResize = model.display(startedAt: start)
       XCTAssertTrue(duringResize.isMakingRoomOnDisk)
-      XCTAssertFalse(duringResize.showsResizeSlowReassurance(at: start.addingTimeInterval(60)))
-      XCTAssertTrue(duringResize.showsResizeSlowReassurance(at: start.addingTimeInterval(61)))
+      XCTAssertEqual(duringResize.makingRoomStartedAt, apfsEntry)
+      XCTAssertFalse(duringResize.showsResizeSlowReassurance(at: apfsEntry))
+      XCTAssertFalse(
+        duringResize.showsResizeSlowReassurance(at: apfsEntry.addingTimeInterval(59)))
+      XCTAssertFalse(
+        duringResize.showsResizeSlowReassurance(at: apfsEntry.addingTimeInterval(60)))
+      XCTAssertTrue(
+        duringResize.showsResizeSlowReassurance(at: apfsEntry.addingTimeInterval(61)))
 
-      // Once APFS checkpoint completes and moves to Copying Aurora, hidden again.
-      model.consume(lines[4])
+      // Replaying from sequence 1 while still in APFS preparation keeps the original entry time.
+      let replay = lines.prefix(4).reduce(into: Data()) { $0.append($1) }
+      model.consume(replay, at: apfsEntry.addingTimeInterval(40))
+      XCTAssertEqual(model.makingRoomStartedAt, apfsEntry)
+
+      // Once APFS checkpoint completes and moves to Copying Aurora, hidden and cleared again.
+      model.consume(lines[4], at: apfsEntry.addingTimeInterval(120))
       let afterResize = model.display(startedAt: start)
       XCTAssertFalse(afterResize.isMakingRoomOnDisk)
-      XCTAssertFalse(afterResize.showsResizeSlowReassurance(at: start.addingTimeInterval(120)))
+      XCTAssertNil(afterResize.makingRoomStartedAt)
+      XCTAssertFalse(
+        afterResize.showsResizeSlowReassurance(at: apfsEntry.addingTimeInterval(180)))
 
       // Reset Linux never shows the macOS shrink reassurance.
       var resetModel = LiveInstallJournalModel()
       resetModel.preservesStage1 = true
-      resetModel.consume(lines[0])
+      resetModel.consume(lines[0], at: apfsEntry)
+      XCTAssertNil(resetModel.makingRoomStartedAt)
       XCTAssertFalse(
         resetModel.display(startedAt: start).showsResizeSlowReassurance(
-          at: start.addingTimeInterval(120)))
+          at: apfsEntry.addingTimeInterval(120)))
+
+      // Without a recorded step-entry timestamp, never fall back to overall install start.
+      let withoutEntryTimestamp = InstallProgressDisplay(
+        phaseTitle: "Preparing disk space…",
+        stepIndex: 2,
+        stepFractions: [1, 1, 0, 0, 0],
+        stepLabels: PlainLanguage.installSteps,
+        feed: [],
+        degraded: false,
+        startedAt: start
+      )
+      XCTAssertTrue(withoutEntryTimestamp.isMakingRoomOnDisk)
+      XCTAssertFalse(
+        withoutEntryTimestamp.showsResizeSlowReassurance(at: start.addingTimeInterval(120)))
     }
   }
 

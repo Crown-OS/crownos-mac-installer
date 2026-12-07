@@ -394,6 +394,8 @@
     /// Short live status detail under the active step, when reported by the
     /// helper (such as APFS container resize progress).
     public let statusDetail: String?
+    /// When the active APFS preparation step ("Making room on the disk") began.
+    public let makingRoomStartedAt: Date?
 
     public init(
       phaseTitle: String,
@@ -403,7 +405,8 @@
       feed: [JournalFeedLine],
       degraded: Bool,
       startedAt: Date,
-      statusDetail: String? = nil
+      statusDetail: String? = nil,
+      makingRoomStartedAt: Date? = nil
     ) {
       self.phaseTitle = phaseTitle
       self.stepIndex = stepIndex
@@ -413,6 +416,7 @@
       self.degraded = degraded
       self.startedAt = startedAt
       self.statusDetail = statusDetail
+      self.makingRoomStartedAt = makingRoomStartedAt
     }
 
     /// Whether the active step is making room on the disk (APFS preparation).
@@ -423,11 +427,11 @@
     }
 
     /// Whether to show a calm reassurance note while macOS shrinks its APFS
-    /// container after more than a minute has elapsed.
+    /// container after more than a minute has elapsed on that step.
     public func showsResizeSlowReassurance(at date: Date) -> Bool {
-      isMakingRoomOnDisk
-        && date.timeIntervalSince(startedAt)
-          > PlainLanguage.installResizeReassuranceThresholdSeconds
+      guard isMakingRoomOnDisk, let makingRoomStartedAt else { return false }
+      return date.timeIntervalSince(makingRoomStartedAt)
+        > PlainLanguage.installResizeReassuranceThresholdSeconds
     }
   }
 
