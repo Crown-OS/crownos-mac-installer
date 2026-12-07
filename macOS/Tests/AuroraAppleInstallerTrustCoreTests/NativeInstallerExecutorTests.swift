@@ -35,6 +35,16 @@
       }
     }
 
+    private struct MultiDeviceRootPreservedReinstall: NativePreservedReinstallExecuting {
+      func execute(
+        _ package: ImportedEngineHandoffPackage, journal: URL,
+        authorization: MachineOwnerAuthorization, installConf: InstallConf
+      ) async throws -> Data {
+        throw NativePreservedInstallError.multiDeviceRoot(
+          rootIdentifier: "disk0s7", deviceCount: 2, peerIdentifiers: ["disk0s3"])
+      }
+    }
+
     private struct MarkerPreservedReinstall: NativePreservedReinstallExecuting {
       let marker: URL
       func execute(
@@ -93,6 +103,31 @@
         XCTAssertEqual(report.notice.reason, .macOSUpdateRequired)
         XCTAssertTrue(report.notice.diskUnchanged)
         XCTAssertEqual(report.notice.summary, "This Mac needs macOS 14.8.3 or later.")
+      }
+    }
+
+    func testPreservedReinstallRefusesMultiDeviceBtrfsRootWithDiskUnchanged() async throws {
+      let fixture = try makeFixture(installationIntent: .reinstall)
+      defer { try? FileManager.default.removeItem(at: fixture.root) }
+      let executor = fixtureExecutor(
+        effectiveUserID: { 0 }, preservedReinstall: MultiDeviceRootPreservedReinstall())
+      await assertThrowsErrorAsync(
+        try await executor.execute(
+          fixture.package, authorization: try machineOwnerAuthorization(),
+          operation: .install, installConf: try InstallConf(encrypt: true, lane: "stable"))
+      ) {
+        guard case .engineFailed(let report) = $0 as? NativeInstallerExecutionError else {
+          XCTFail("Expected typed multi-device Btrfs refusal")
+          return
+        }
+        XCTAssertEqual(report.notice.reason, .unclassified)
+        XCTAssertTrue(report.notice.diskUnchanged)
+        XCTAssertTrue(report.notice.summary.contains("disk0s7"), report.notice.summary)
+        XCTAssertTrue(report.notice.summary.contains("2-device Btrfs"), report.notice.summary)
+        XCTAssertTrue(report.notice.summary.contains("disk0s3"), report.notice.summary)
+        XCTAssertTrue(report.notice.summary.contains("Partitions"), report.notice.summary)
+        XCTAssertLessThanOrEqual(
+          report.notice.summary.count, EngineFailureNotice.maximumSummaryCharacters)
       }
     }
 
