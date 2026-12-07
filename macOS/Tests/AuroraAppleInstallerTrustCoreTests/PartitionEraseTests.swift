@@ -241,7 +241,8 @@
       // 6. Both Linux members are gone; macOS, ISC, and Recovery are untouched;
       // one contiguous free-space install target and Return Free Space are ready.
       let after = try collect()
-      XCTAssertEqual(after.snapshot.partitions.map(\.uuid), [iscUUID, macOSStoreUUID, recoveryUUID])
+      XCTAssertEqual(
+        after.snapshot.partitions.map(\.uuid), [iscUUID, macOSStoreUUID, recoveryUUID])
       XCTAssertEqual(after.snapshot.partitions[1].size, macOSSize)
       let transcript = try NativeDiskInventory.transcript(
         device: "apple,j700", snapshot: after.snapshot, containers: after.containers,

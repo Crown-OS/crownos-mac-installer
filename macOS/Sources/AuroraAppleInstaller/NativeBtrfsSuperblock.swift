@@ -87,7 +87,7 @@
         let got = buffer.withUnsafeMutableBytes { raw in
           guard let base = raw.baseAddress else { return -1 }
           return pread(
-            descriptor, base.advanced(by: done), buffer.count - done,
+            descriptor, base.advanced(by: done), raw.count - done,
             off_t(primaryOffset) + off_t(done))
         }
         if got < 0, errno == EINTR { continue }
