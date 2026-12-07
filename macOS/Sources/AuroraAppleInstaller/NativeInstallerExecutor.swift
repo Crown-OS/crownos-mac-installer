@@ -550,6 +550,9 @@
       if let verification = error as? APFSResizeVerificationFailure {
         return (.apfsVerificationFailed, verification.summary)
       }
+      if let resize = error as? APFSResizeContainerFailure {
+        return (.apfsResizeFailed, resize.summary)
+      }
       let name = errorName(error)
       switch error {
       case is NativeRawImageError: return (.unclassified, "The Linux image could not be written.")

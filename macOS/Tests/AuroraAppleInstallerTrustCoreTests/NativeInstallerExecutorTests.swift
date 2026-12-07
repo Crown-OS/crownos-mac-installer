@@ -622,6 +622,36 @@
       }
     }
 
+    func testAPFSResizeContainerFailurePreservesJournalBackedDiskState() async throws {
+      for layoutUnchanged in [true, false] {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let executor = closureExecutor(
+          fixture,
+          files: ShortOfSpaceFilesFixture(
+            prepareError: APFSResizeContainerFailure(layoutUnchanged: layoutUnchanged)),
+          recordMutation: true)
+        await assertThrowsErrorAsync(
+          try await executor.execute(
+            fixture.package, authorization: try machineOwnerAuthorization())
+        ) {
+          guard case .engineFailed(let report) = $0 as? NativeInstallerExecutionError else {
+            return XCTFail("Expected a typed APFS resize container failure")
+          }
+          XCTAssertEqual(report.notice.reason, .apfsResizeFailed)
+          XCTAssertFalse(report.notice.diskUnchanged)
+          XCTAssertTrue(report.notice.summary.contains("-69606"), report.notice.summary)
+          XCTAssertEqual(
+            report.notice.summary.contains("Partition sizes match the pre-resize layout"),
+            layoutUnchanged)
+          XCTAssertEqual(
+            report.notice.summary.contains(
+              "internal APFS structures could not be confirmed unchanged"),
+            layoutUnchanged)
+        }
+      }
+    }
+
     func testExecutorInvokesAbandonedAPFSStartRetirementOnlyOnFreshInstall() async throws {
       final class CallRecorder: @unchecked Sendable {
         private let lock = NSLock()

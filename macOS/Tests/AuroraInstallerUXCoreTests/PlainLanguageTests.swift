@@ -582,6 +582,55 @@
       XCTAssertFalse(unchanged.replanAvailable)
     }
 
+    func testAPFSResizeFailureGuidesToBackupAndRecoveryFirstAid() throws {
+      let matchedSummary =
+        "macOS failed while resizing APFS container structures (error -69606). "
+        + "Partition sizes match the pre-resize layout, but internal APFS structures could "
+        + "not be confirmed unchanged."
+      let matched = PlainLanguage.engineFailure(
+        EngineFailureNotice(
+          reason: .apfsResizeFailed, exitStatus: 1, diskUnchanged: false, summary: matchedSummary),
+        technicalDetail: "detail")
+      XCTAssertEqual(matched.headline, "macOS couldn’t resize your disk")
+      XCTAssertTrue(
+        matched.plainDetail.contains("Partition sizes match the pre-resize layout"),
+        matched.plainDetail)
+      XCTAssertTrue(
+        matched.plainDetail.contains("internal APFS structures could not be confirmed unchanged"),
+        matched.plainDetail)
+      XCTAssertTrue(
+        matched.plainDetail.contains("couldn’t confirm whether disk changes started"),
+        matched.plainDetail)
+      XCTAssertFalse(matched.plainDetail.contains("The disk wasn’t changed."), matched.plainDetail)
+      let matchedRemedy = try XCTUnwrap(matched.remedy)
+      XCTAssertTrue(matchedRemedy.contains("backup"), matchedRemedy)
+      XCTAssertTrue(matchedRemedy.contains("macOS Recovery"), matchedRemedy)
+      XCTAssertTrue(matchedRemedy.contains("Disk Utility"), matchedRemedy)
+      XCTAssertTrue(matchedRemedy.contains("Show All Devices"), matchedRemedy)
+      XCTAssertTrue(matchedRemedy.contains("First Aid"), matchedRemedy)
+      XCTAssertTrue(matchedRemedy.contains("Completed steps"), matchedRemedy)
+      XCTAssertFalse(matched.replanAvailable)
+
+      let summary = "macOS failed while resizing APFS container structures (error -69606)."
+      let changed = PlainLanguage.engineFailure(
+        EngineFailureNotice(
+          reason: .apfsResizeFailed, exitStatus: 1, diskUnchanged: false, summary: summary),
+        technicalDetail: "detail")
+      XCTAssertTrue(changed.plainDetail.contains("-69606"), changed.plainDetail)
+      XCTAssertFalse(changed.plainDetail.contains("Partition sizes match"), changed.plainDetail)
+      XCTAssertFalse(changed.replanAvailable)
+
+      let unchanged = PlainLanguage.engineFailure(
+        EngineFailureNotice(
+          reason: .apfsResizeFailed, exitStatus: 1, diskUnchanged: true, summary: summary),
+        technicalDetail: "detail")
+      XCTAssertEqual(unchanged.plainDetail, summary + " The disk wasn’t changed.")
+      let unchangedRemedy = try XCTUnwrap(unchanged.remedy)
+      XCTAssertTrue(unchangedRemedy.contains("backup"), unchangedRemedy)
+      XCTAssertTrue(unchangedRemedy.contains("First Aid"), unchangedRemedy)
+      XCTAssertFalse(unchanged.replanAvailable)
+    }
+
     func testAPrebootAdminListRefusalTellsHowMacOSRebuildsTheList() throws {
       let prefix = "The current macOS volume owner could not be verified: "
       for summary in [

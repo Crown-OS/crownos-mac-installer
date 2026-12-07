@@ -753,6 +753,22 @@
               + "macOS volume and container. Copy the details and check Completed steps before "
               + "you try again. \(engineDiagnosticsLocation)"
         )
+      case .apfsResizeFailed:
+        return FailureDisplay(
+          headline: "macOS couldn’t resize your disk",
+          plainDetail: notice.summary.isEmpty
+            ? "macOS stopped while resizing APFS container structures. " + diskState
+            : cause,
+          technicalDetail: technicalDetail,
+          remedy: unchanged
+            ? "Make sure your backup is current. Start your Mac in macOS Recovery, open Disk "
+              + "Utility (View → Show All Devices), and run First Aid on each macOS volume, "
+              + "the container, and the internal disk. Then restart macOS and try installing again."
+            : "Make sure your backup is current. Start your Mac in macOS Recovery, open Disk "
+              + "Utility (View → Show All Devices), and run First Aid on each macOS volume, "
+              + "the container, and the internal disk. Copy the details and check Completed steps "
+              + "before you try again. \(engineDiagnosticsLocation)"
+        )
       case .macOSUpdateRequired:
         let required = EngineFailureReason.requiredMacOSVersion(inSummary: notice.summary)
         let needed =

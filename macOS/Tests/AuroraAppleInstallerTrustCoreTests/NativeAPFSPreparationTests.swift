@@ -484,6 +484,77 @@
       }
     }
 
+    func testAPFSResizeContainerFailureClassifies69606AndPreservesRetryGuard() throws {
+      let unchangedFixture = try InputFixture(kind: "resize")
+      defer { unchangedFixture.remove() }
+      unchangedFixture.fault = "resize-container-unchanged"
+      XCTAssertThrowsError(try unchangedFixture.prepare()) {
+        let expected = APFSResizeContainerFailure(layoutUnchanged: true)
+        XCTAssertEqual($0 as? APFSResizeContainerFailure, expected)
+        XCTAssertLessThanOrEqual(
+          expected.summary.count, EngineFailureNotice.maximumSummaryCharacters)
+        XCTAssertTrue(
+          expected.summary.unicodeScalars.allSatisfy { $0.value >= 32 && $0.value < 127 })
+        XCTAssertTrue(expected.summary.contains("-69606"), expected.summary)
+        XCTAssertTrue(
+          expected.summary.contains("internal APFS structures could not be confirmed unchanged"),
+          expected.summary)
+      }
+      XCTAssertEqual(unchangedFixture.commands.count, 1)
+      let unchangedJournal = try Data(contentsOf: unchangedFixture.journal)
+      XCTAssertFalse(NativeInstallAdmission.provesNoMutation(unchangedJournal))
+      XCTAssertTrue(
+        try AppleInstallerTrustCore().validateEngineTranscript(unchangedJournal).checkpoints
+          .isEmpty)
+      unchangedFixture.fault = nil
+      XCTAssertThrowsError(try unchangedFixture.prepare()) {
+        XCTAssertEqual($0 as? NativeAPFSError, .ambiguousMutation)
+      }
+      XCTAssertEqual(unchangedFixture.commands.count, 1)
+
+      let changedFixture = try InputFixture(kind: "resize")
+      defer { changedFixture.remove() }
+      changedFixture.fault = "resize-container-changed"
+      XCTAssertThrowsError(try changedFixture.prepare()) {
+        let expected = APFSResizeContainerFailure(layoutUnchanged: false)
+        XCTAssertEqual($0 as? APFSResizeContainerFailure, expected)
+        XCTAssertFalse(expected.summary.contains("Partition sizes match"))
+      }
+      XCTAssertEqual(changedFixture.commands.count, 1)
+      let changedJournal = try Data(contentsOf: changedFixture.journal)
+      XCTAssertFalse(NativeInstallAdmission.provesNoMutation(changedJournal))
+      changedFixture.fault = nil
+      XCTAssertThrowsError(try changedFixture.prepare()) {
+        XCTAssertEqual($0 as? NativeAPFSError, .ambiguousMutation)
+      }
+      XCTAssertEqual(changedFixture.commands.count, 1)
+
+      let snapshotFailedFixture = try InputFixture(kind: "resize")
+      defer { snapshotFailedFixture.remove() }
+      snapshotFailedFixture.fault = "resize-container-snapshot-failed"
+      XCTAssertThrowsError(try snapshotFailedFixture.prepare()) {
+        XCTAssertEqual(
+          $0 as? APFSResizeContainerFailure,
+          APFSResizeContainerFailure(layoutUnchanged: false))
+      }
+
+      let messageOnlyFixture = try InputFixture(kind: "resize")
+      defer { messageOnlyFixture.remove() }
+      messageOnlyFixture.fault = "resize-container-message-only"
+      XCTAssertThrowsError(try messageOnlyFixture.prepare()) {
+        XCTAssertEqual(
+          $0 as? APFSResizeContainerFailure,
+          APFSResizeContainerFailure(layoutUnchanged: true))
+      }
+
+      let nearCodeFixture = try InputFixture(kind: "resize")
+      defer { nearCodeFixture.remove() }
+      nearCodeFixture.fault = "resize-near-69606"
+      XCTAssertThrowsError(try nearCodeFixture.prepare()) {
+        XCTAssertTrue($0 is RemovalFailure, "Codes like -696060 must not match -69606")
+      }
+    }
+
     func testInterruptedInitialHeaderCanResumeButForeignBytesCannot() throws {
       for length in [0, 1, 50, 200] {
         let fixture = try InputFixture(kind: "free")
@@ -1124,6 +1195,9 @@
                 snapshot: snapshot, containers: self.original.disk.containers))
           },
           snapshot: {
+            if self.commands.count == 1 && self.fault == "resize-container-snapshot-failed" {
+              throw NativeAPFSError.changedLayout
+            }
             if self.commands.count == 1 && self.fault == "renumber-before-command" {
               self.targetReadbacks += 1
               if self.targetReadbacks > 1 {
@@ -1176,6 +1250,32 @@
               throw RemovalFailure(
                 message: "macOS could not complete the disk operation (code 1): "
                   + "Error: -69716: Storage system verify or repair failed")
+            }
+            if self.fault == "resize-container-unchanged" {
+              throw RemovalFailure(
+                message: "macOS could not complete the disk operation (code 1): "
+                  + "Error: -69606: A problem occurred while resizing APFS Container structures")
+            }
+            if self.fault == "resize-container-changed" {
+              self.snapshot.partitions[1].size -= 4096
+              throw RemovalFailure(
+                message: "macOS could not complete the disk operation (code 1): "
+                  + "Error: -69606: A problem occurred while resizing APFS Container structures")
+            }
+            if self.fault == "resize-container-snapshot-failed" {
+              throw RemovalFailure(
+                message: "macOS could not complete the disk operation (code 1): "
+                  + "Error: -69606: A problem occurred while resizing APFS Container structures")
+            }
+            if self.fault == "resize-container-message-only" {
+              throw RemovalFailure(
+                message: "macOS could not complete the disk operation (code 1): "
+                  + "A problem occurred while resizing APFS Container structures")
+            }
+            if self.fault == "resize-near-69606" {
+              throw RemovalFailure(
+                message: "macOS could not complete the disk operation (code 1): "
+                  + "Error: -696060: Other error")
             }
             if self.fault == "resize-other-removal-failure" {
               throw RemovalFailure(
