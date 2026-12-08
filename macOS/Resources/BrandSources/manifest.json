@@ -158,5 +158,16 @@
   },
   "DistributionLogos: not used": {
     "steamos": "No Valve or SteamOS marks until Valve allows them; text only (Ryan, 2026-12-01)."
+  },
+  "CrownOSHero.png": {
+    "source": "https://github.com/Crown-OS/crownos-website public/hero/crownbook-front/v1/1850.avif (crownos.org hero)",
+    "attribution": "CrownOS",
+    "description": "The CrownBook showing the CrownOS desktop, on the first screen.",
+    "transformation": "sips -s format png 1850.avif; sips -Z 1280",
+    "sha256": "bb50c9ca85e7f6536053e2536addacb6188e875e623e57908a0237ba7c3fceda"
+  },
+  "CrownOS crown": {
+    "source": "https://github.com/Crown-OS/crownos-website src/app/icon.svg",
+    "description": "Drawn as CrownShape in AuroraWelcomeView.swift; the mark beside the title on every screen."
   }
 }

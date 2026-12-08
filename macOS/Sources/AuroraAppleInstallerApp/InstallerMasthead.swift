@@ -46,9 +46,9 @@ struct InstallerMasthead: View {
   private static let channelSpacing: CGFloat = 8
   private static let deviceSymbolSpacing: CGFloat = 14
   private static let markSize: CGFloat = 32
-  /// AuroraLogo.png's artwork starts 164 of 1024 pixels in; pulling the mark
-  /// left by that margin puts the visible logo on the page column's edge.
-  private static let markInset = markSize * 164 / 1024
+  /// The crown fills its frame's width, so it already starts on the page
+  /// column's edge.
+  private static let markInset: CGFloat = 0
 
   /// Set while Developer mode is on; see `developerModeTurnOff`.
   @Environment(\.developerModeTurnOff) private var developerModeTurnOff
@@ -73,11 +73,11 @@ struct InstallerMasthead: View {
   private var titleRow: some View {
     HStack(spacing: Space.l) {
       HStack(spacing: Self.markSpacing) {
-        // The title next to it already says "Aurora"; VoiceOver reads it once.
-        AuroraMark().frame(width: Self.markSize, height: Self.markSize)
+        // The title next to it already says "CrownOS"; VoiceOver reads it once.
+        BrandMark().frame(width: Self.markSize, height: Self.markSize)
           .accessibilityHidden(true)
         HStack(alignment: .firstTextBaseline, spacing: Self.channelSpacing) {
-          Text(distribution?.title ?? "Aurora")
+          Text(distribution?.title ?? "CrownOS")
             .font(Self.titleFont.weight(.semibold))
             .lineLimit(1)
           if let label = PlainLanguage.mastheadChannelLabel(

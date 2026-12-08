@@ -39,7 +39,8 @@
       let resources = root.appendingPathComponent("Resources")
       let images = try FileManager.default.contentsOfDirectory(atPath: resources.path)
         .filter { $0.hasSuffix(".png") || $0.hasSuffix(".svg") }
-      XCTAssertEqual(Set(images), ["AuroraLogo.png", "KDE-Desktop.png", "GNOME-Desktop.png"])
+      XCTAssertEqual(
+        Set(images), ["AuroraLogo.png", "KDE-Desktop.png", "GNOME-Desktop.png", "CrownOSHero.png"])
       let manifest =
         try JSONSerialization.jsonObject(
           with: Data(contentsOf: resources.appendingPathComponent("BrandSources/manifest.json")))
@@ -48,6 +49,9 @@
         XCTAssertNotNil(manifest?[screenshot]?["license"], screenshot)
         XCTAssertNotNil(manifest?[screenshot]?["attribution"], screenshot)
       }
+      // The first screen's CrownBook comes from crownos.org.
+      XCTAssertNotNil(manifest?["CrownOSHero.png"]?["source"])
+      XCTAssertNotNil(manifest?["CrownOSHero.png"]?["attribution"])
       let credits = TrademarkNotice.credits.string
       XCTAssertTrue(credits.contains("KDE Plasma screenshot by the KDE Community, CC BY 4.0"))
       XCTAssertTrue(credits.contains("GNOME screenshot by the GNOME Project, CC BY-SA 4.0"))

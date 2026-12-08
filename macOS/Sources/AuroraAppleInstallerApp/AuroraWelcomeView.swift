@@ -349,14 +349,78 @@ struct BrandImage: View {
   let name: String
   init(_ name: String) { self.name = name }
   var body: some View {
-    if let url = Bundle.main.url(forResource: name, withExtension: "png"),
-      let image = NSImage(contentsOf: url)
-    {
+    if let url = InstallerResources.png(name), let image = NSImage(contentsOf: url) {
       Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
     }
   }
 }
 
-struct AuroraMark: View {
-  var body: some View { BrandImage("AuroraLogo").accessibilityLabel("Aurora") }
+/// The CrownOS crown, drawn in the text colour so it follows light and dark
+/// mode. It fills its frame's width, centred vertically.
+struct BrandMark: View {
+  var body: some View {
+    CrownShape()
+      .aspectRatio(CrownShape.aspectRatio, contentMode: .fit)
+      .foregroundStyle(.primary)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .accessibilityLabel("CrownOS")
+  }
+}
+
+/// The crown from crownos.org's icon.svg, in its own 272 × 213 box.
+struct CrownShape: Shape {
+  static let aspectRatio: CGFloat = 272 / 213
+
+  func path(in rect: CGRect) -> Path {
+    let scale = min(rect.width / 272, rect.height / 213)
+    let origin = CGPoint(
+      x: rect.midX - 136 * scale - 16 * scale, y: rect.midY - 106.5 * scale - 18 * scale)
+    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+      CGPoint(x: origin.x + x * scale, y: origin.y + y * scale)
+    }
+    var path = Path()
+    path.move(to: p(16, 18))
+    path.addLine(to: p(125.98, 115.041))
+    path.addLine(to: p(152, 18))
+    path.addLine(to: p(178.02, 115.041))
+    path.addLine(to: p(288, 18))
+    path.addCurve(to: p(271.848, 61.6117), control1: p(288, 18), control2: p(282.702, 36.957))
+    path.addLine(to: p(209.114, 231))
+    path.addLine(to: p(190.96, 163.296))
+    path.addCurve(to: p(152, 173), control1: p(179.106, 169.399), control2: p(166.126, 173))
+    path.addCurve(to: p(113.04, 163.296), control1: p(137.874, 173), control2: p(124.894, 169.399))
+    path.addLine(to: p(94.8863, 231))
+    path.addLine(to: p(32.152, 61.6117))
+    path.addCurve(to: p(16, 18), control1: p(21.2977, 36.957), control2: p(16, 18))
+    path.closeSubpath()
+    return path
+  }
+}
+
+/// The first screen's welcome: the CrownBook from crownos.org, the name and
+/// its one-line pitch, centred.
+struct BrandHero: View {
+  let distribution: AuroraDistribution
+  /// The image's height on a window of the default size; it shrinks with a
+  /// shorter window before the text does.
+  static let imageHeight: CGFloat = 240
+
+  var body: some View {
+    VStack(spacing: Space.s) {
+      BrandImage("CrownOSHero")
+        .frame(maxHeight: Self.imageHeight)
+        .accessibilityHidden(true)
+      Text(distribution.title)
+        .font(.system(size: 34, weight: .bold))
+        .padding(.top, Space.s)
+      if let pitch = distribution.descriptor?.pitch {
+        Text(pitch)
+          .font(InstallerTheme.body)
+          .foregroundStyle(InstallerTheme.secondaryText)
+      }
+    }
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity)
+    .accessibilityElement(children: .combine)
+  }
 }

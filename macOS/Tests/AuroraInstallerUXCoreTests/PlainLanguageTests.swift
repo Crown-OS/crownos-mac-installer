@@ -316,11 +316,11 @@
       XCTAssertEqual(
         PlainLanguage.allocationNotice(
           requestedBytes: 650_000_000_000, actualBytes: 137_438_953_472),
-        "Space for Aurora changed from 650 GB to 137 GB. Check the new size before you install."
+        "Space for CrownOS changed from 650 GB to 137 GB. Check the new size before you install."
       )
       XCTAssertEqual(
         PlainLanguage.allocationNotice(requestedBytes: 70_000_000_000, actualBytes: 80_000_000_000),
-        "Space for Aurora changed from 70 GB to 80 GB. Check the new size before you install.")
+        "Space for CrownOS changed from 70 GB to 80 GB. Check the new size before you install.")
     }
 
     func testApprovedSpaceChangeOffersReplanOnlyWhenTheDiskIsProvenUnchanged() {
@@ -379,7 +379,7 @@
         for: EngineXPCSubmissionError.engineFailed(
           EngineFailureNotice(
             reason: .macOSUpdateRequired, exitStatus: 1, diskUnchanged: true, summary: summary)))
-      XCTAssertEqual(failure.headline, "Update macOS to install Aurora")
+      XCTAssertEqual(failure.headline, "Update macOS to install CrownOS")
       XCTAssertEqual(
         failure.plainDetail,
         "This Mac’s firmware is older than macOS 26.6.2, which this release needs. The disk wasn’t changed."
@@ -686,7 +686,7 @@
 
       let update = PlainLanguage.failure(
         for: InstallerPlanPreparationError.macOSUpdateRequired(version: "13.5"))
-      XCTAssertEqual(update.headline, "Update macOS to install Aurora")
+      XCTAssertEqual(update.headline, "Update macOS to install CrownOS")
       XCTAssertEqual(update.actionURL, PlainLanguage.softwareUpdateSettingsURL)
 
       let firmware = PlainLanguage.failure(for: InstallerPlanPreparationError.firmwareUnavailable)

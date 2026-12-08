@@ -15,7 +15,7 @@
     // MARK: Screen A — Check
 
     public static let checkSubheadline =
-      "Aurora installs next to macOS. To switch between them, hold the power button when your Mac starts."
+      "CrownOS installs next to macOS. To switch between them, hold the power button when your Mac starts."
     public static let checkContinue = "Continue"
     public static let checkAgain = "Check again"
     /// Back to the distribution and desktop chooser.
@@ -51,7 +51,7 @@
       // Disk alignment changes bytes without changing the whole GB the user chose.
       guard requested != actual else { return nil }
       return
-        "Space for Aurora changed from \(requested) GB to \(actual) GB. Check the new size before you install."
+        "Space for CrownOS changed from \(requested) GB to \(actual) GB. Check the new size before you install."
     }
 
     public static let replanning = "Checking the new size…"
@@ -78,7 +78,7 @@
     public static let planPreservedAcknowledgement =
       "I have a current backup, and I approve erasing Linux. Stage 1 and the partition sizes stay."
     public static let planInstall = "Install"
-    public static let downloadingPackagesTitle = "Downloading Aurora"
+    public static let downloadingPackagesTitle = "Downloading CrownOS"
     public static let encryptLinuxDiskTitle = "Encrypt the Aurora disk"
     public static let encryptLinuxDiskPassword =
       "Your Aurora password unlocks the disk. You create it the first time Aurora starts."
@@ -120,7 +120,7 @@
     ) -> String {
       switch stage {
       case .fetchingCatalog: "Verifying the release…"
-      case .downloading: "Downloading Aurora…"
+      case .downloading: "Downloading CrownOS…"
       case .inspectingEngine: "Checking disk compatibility…"
       case .planning: "Planning the disk layout…"
       }
@@ -775,7 +775,7 @@
           required.map { "macOS \($0), which this release needs" } ?? "this release needs"
         let update = required.map { "macOS \($0) or later" } ?? "the latest macOS"
         return FailureDisplay(
-          headline: "Update macOS to install Aurora",
+          headline: "Update macOS to install CrownOS",
           plainDetail: "This Mac’s firmware is older than \(needed). \(diskState)",
           technicalDetail: technicalDetail,
           remedy: unchanged
@@ -1149,7 +1149,7 @@
           )
         case .macOSUpdateRequired(let version):
           return FailureDisplay(
-            headline: "Update macOS to install Aurora",
+            headline: "Update macOS to install CrownOS",
             plainDetail:
               "This Mac’s firmware is older than macOS \(version), which this release needs. The disk wasn’t changed.",
             technicalDetail: technical,

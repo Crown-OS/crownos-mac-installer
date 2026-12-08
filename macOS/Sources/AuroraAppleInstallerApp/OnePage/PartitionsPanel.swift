@@ -551,7 +551,7 @@ struct PartitionLegend: View {
               PartitionColors.macOSUsed.frame(width: 7)
             }), "macOS (used, free)")
       }
-      if kinds.contains(.aurora) { swatch(AnyView(InstallerTheme.accent), "Aurora") }
+      if kinds.contains(.aurora) { swatch(AnyView(InstallerTheme.accent), "CrownOS") }
       if kinds.contains(.otherLinux) { swatch(AnyView(PartitionColors.otherLinux), "Other Linux") }
       if kinds.contains(.free) {
         swatch(

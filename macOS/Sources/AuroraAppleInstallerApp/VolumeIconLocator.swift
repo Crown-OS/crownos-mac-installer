@@ -46,7 +46,7 @@ struct InstallationIcon: View {
     Group {
       switch icon {
       case .auroraVolume:
-        AuroraMark()
+        BrandMark()
       case .volumeIcon(let url):
         Image(nsImage: NSImage(contentsOf: url) ?? VolumeIconLocator.internalDrive)
           .resizable().interpolation(.high).scaledToFit()

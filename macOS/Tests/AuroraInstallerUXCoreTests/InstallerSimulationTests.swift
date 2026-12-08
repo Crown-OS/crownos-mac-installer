@@ -387,7 +387,7 @@
           XCTAssertFalse(environment.hasApprovedPlan)
           XCTAssertEqual(
             session.allocationNotice,
-            "Space for Aurora changed from 137 GB to 133 GB. Check the new size before you install."
+            "Space for CrownOS changed from 137 GB to 133 GB. Check the new size before you install."
           )
           session.setAcknowledged(true)
           session.approve()

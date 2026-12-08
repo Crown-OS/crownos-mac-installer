@@ -1104,7 +1104,7 @@ final class LiveInstallerEnvironment: InstallerEnvironment, @unchecked Sendable 
     startedAt: @escaping @Sendable (Date) -> Void,
     statusDetail: @escaping @Sendable (String?) -> Void
   ) async throws -> InstallerRestorationResult {
-    let activity = InstallerActivityToken(reason: "Installing Aurora")
+    let activity = InstallerActivityToken(reason: "Installing CrownOS")
     defer { activity.end() }
     let store = try Self.pendingJobStore()
     guard let hint = try store.load(), hint.ticket.selection == selection else {
@@ -1260,7 +1260,7 @@ final class LiveInstallerEnvironment: InstallerEnvironment, @unchecked Sendable 
     preparation: @escaping @Sendable (String) -> Void,
     statusDetail: @escaping @Sendable (String?) -> Void
   ) async throws -> CompletionDisplay {
-    let activity = InstallerActivityToken(reason: "Installing Aurora")
+    let activity = InstallerActivityToken(reason: "Installing CrownOS")
     defer { activity.end() }
     if operation == .retryRecoveryAuthorization {
       return try await InstallerJobObservation.observingStatusDetail(statusDetail) {

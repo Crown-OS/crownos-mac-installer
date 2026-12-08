@@ -308,6 +308,7 @@ struct OnePageInstallerView: View {
       )
 
     case .welcome:
+      BrandHero(distribution: selection.distribution)
       Text(PlainLanguage.checkSubheadline)
         .font(InstallerTheme.body)
         .foregroundStyle(InstallerTheme.secondaryText)
@@ -718,10 +719,10 @@ struct OnePageInstallerView: View {
   private func donePanel(_ completion: CompletionDisplay) -> some View {
     if completion.nextAction == .verifyInstalledSystem {
       VStack(spacing: Space.m) {
-        AuroraMark().frame(width: 72, height: 72)
+        BrandMark().frame(width: 72, height: 72)
         Text(completion.headline)
           .font(InstallerTheme.title)
-        Text("Restart your Mac to start Aurora.")
+        Text("Restart your Mac to start \(selection.distribution.title).")
           .font(InstallerTheme.body)
           .foregroundStyle(InstallerTheme.secondaryText)
         if let message = session.restartMessage {
@@ -938,7 +939,7 @@ struct DiskSplitPanel: View {
       Text(
         plan.updatesBootLoader
           ? PlainLanguage.bootLoaderUpdateReviewTitle
-          : plan.preservesStage1 ? "Review the reset" : "Choose space for Aurora"
+          : plan.preservesStage1 ? "Review the reset" : "Choose space for CrownOS"
       )
       .font(InstallerTheme.title)
       if plan.updatesBootLoader {
@@ -968,7 +969,7 @@ struct DiskSplitPanel: View {
       HStack(alignment: .top) {
         capacity("macOS", bytes: plan.macOSBytes(for: displayedAuroraBytes), highlighted: false)
         Spacer()
-        capacity("Aurora", bytes: displayedAuroraBytes, highlighted: true)
+        capacity("CrownOS", bytes: displayedAuroraBytes, highlighted: true)
       }
       DiskBar(
         macOSBytes: plan.macOSBytes(for: displayedAuroraBytes),
@@ -1018,8 +1019,8 @@ struct DiskSplitPanel: View {
               .frame(width: 28, height: 28)
           }
           .buttonStyle(.plain).foregroundStyle(.secondary)
-          .accessibilityLabel("Change Aurora size")
-          .help("Change Aurora size")
+          .accessibilityLabel("Change CrownOS size")
+          .help("Change CrownOS size")
         }
         Text(PlainLanguage.bytes(bytes)).font(InstallerTheme.display)
           .monospacedDigit().foregroundStyle(
@@ -1084,7 +1085,7 @@ struct DiskSizePrompt: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.l) {
-      Text("Space for Aurora").font(InstallerTheme.sheetTitle)
+      Text("Space for CrownOS").font(InstallerTheme.sheetTitle)
       HStack(spacing: Space.s) {
         TextField("Size", text: $input.text)
           .textFieldStyle(.roundedBorder).font(InstallerTheme.control)
@@ -1127,7 +1128,7 @@ struct InstallPanel: View {
     VStack {
       VStack(alignment: .leading, spacing: Space.xl) {
         VStack(alignment: .leading, spacing: Space.s) {
-          Text("Installing Aurora").font(InstallerTheme.title)
+          Text("Installing CrownOS").font(InstallerTheme.title)
             .accessibilityAddTraits(.isHeader)
           Text(stepCount).font(InstallerTheme.body).foregroundStyle(.secondary)
         }

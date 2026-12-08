@@ -148,7 +148,7 @@ struct DiskBar: View {
               foreground: InstallerTheme.secondaryText)
           }
           segment(
-            name: "Aurora", bytes: auroraBytes, width: auroraWidth,
+            name: "CrownOS", bytes: auroraBytes, width: auroraWidth,
             background: InstallerTheme.accent, foreground: InstallerTheme.accentText)
         }
         .clipShape(RoundedRectangle(cornerRadius: InstallerTheme.cardRadius))

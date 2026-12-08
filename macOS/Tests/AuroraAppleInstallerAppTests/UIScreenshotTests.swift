@@ -185,6 +185,26 @@
       captureInstallerLog(shots)
     }
 
+    /// The first screen after the Mac is inspected: the brand hero and Continue.
+    func testWelcome() throws {
+      let shots = try makeShots()
+      defer { shots.finish(section: "welcome") }
+      // The test runner's bundle has no app resources; draw the hero from the
+      // source tree's.
+      InstallerResources.debugDirectories = [
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+          .deletingLastPathComponent().deletingLastPathComponent()
+          .appendingPathComponent("Resources")
+      ]
+      let session = Self.session(
+        InstallerSimulationEnvironment(scenario: .completed, delay: .milliseconds(60)))
+      _ = Shots.drive(session, limit: 5) {
+        await session.inspect()
+        await session.refreshChannelAvailability()
+      }
+      capturePage(shots, "welcome", session)
+    }
+
     // MARK: Simulation flows
 
     private static let selection = AuroraInstallationSelection()
