@@ -8,7 +8,7 @@ Based on the Aurora Installer by Aurora Silicon (MIT). Not provided or endorsed 
 
 The app is signed ad hoc: CrownOS has no Apple Developer ID, so macOS will not open it with a double-click the first time.
 
-1. Download `CrownOS-Installer-<version>.dmg` (or `.zip`) from the [releases](https://github.com/Crown-OS/crownos-mac-installer/releases).
+1. Download `CrownOS-Installer-<version>.dmg` (or `.zip`) from the [releases](https://github.com/aarav50/crownos-mac-installer/releases).
 2. Drag **CrownOS Installer** to **Applications**.
 3. Clear the download quarantine:
    ```sh
