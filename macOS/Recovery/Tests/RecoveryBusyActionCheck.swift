@@ -4,9 +4,11 @@ import AppKit
   /// Pixel snapping on a 1x display can shift a view by half a point.
   static let snap: CGFloat = 0.5
 
+  /// The alignment rect Auto Layout positions, in window coordinates. On
+  /// macOS 15 a large rounded button's frame extends past its bezel.
   static func frame(_ view: NSView) -> NSRect {
     view.window?.contentView?.layoutSubtreeIfNeeded()
-    return view.convert(view.bounds, to: nil)
+    return view.superview!.convert(view.alignmentRect(forFrame: view.frame), to: nil)
   }
 
   static func main() {
