@@ -5,7 +5,7 @@ MODE="${1:?preview or recovery}"
 OUT="${2:-build}"
 [[ "$MODE" == "preview" || "$MODE" == "recovery" ]] || exit 2
 export AURORA_RECOVERY_BUILD="$MODE"
-APP="$OUT/Aurora Installer.app"
+APP="$OUT/CrownOS Installer.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/AuroraLogo.png "$APP/Contents/Resources/AuroraLogo.png"
 cp ../Packaging/AuroraInstaller.icns "$APP/Contents/Resources/AuroraInstaller.icns"
@@ -57,11 +57,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>OmarchyRecovery</string>
-<key>CFBundleIdentifier</key><string>org.aurorasilicon.recovery.$MODE</string>
+<key>CFBundleIdentifier</key><string>org.crownos.recovery.$MODE</string>
 <key>OmarchyRecoveryBuildMode</key><string>$MODE</string>
 <key>OmarchyRecoveryDataLayout</key><string>external-install-data-v1</string>
-<key>CFBundleName</key><string>Aurora Installer</string>
-<key>CFBundleDisplayName</key><string>Aurora Installer</string>
+<key>CFBundleName</key><string>CrownOS Installer</string>
+<key>CFBundleDisplayName</key><string>CrownOS Installer</string>
 <key>CFBundleIconFile</key><string>AuroraInstaller.icns</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundlePackageType</key><string>APPL</string>

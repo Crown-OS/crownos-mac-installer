@@ -224,7 +224,7 @@ final_app="$output_directory/$app_name"
 recovery_template="${AURORA_RECOVERY_TEMPLATE:-}"
 if [[ -z $recovery_template ]]; then
   "$package_directory/Recovery/build-recovery.sh" "$output_directory/recovery-template"
-  recovery_template="$output_directory/recovery-template/Aurora Installer.app"
+  recovery_template="$output_directory/recovery-template/$INSTALLER_APP_NAME.app"
 fi
 [[ -d $recovery_template && ! -L $recovery_template ]] || fail "native Recovery template is missing"
 [[ $(/usr/bin/plutil -extract OmarchyRecoveryBuildMode raw -o - "$recovery_template/Contents/Info.plist") == recovery ]] \
@@ -330,11 +330,11 @@ done
 install -m 0444 "$package_directory/Design/Assets/MacBookPowerButton.png" "$resources/MacBookPowerButton.png"
 install -m 0444 "$package_directory/Design/Assets/MacDesktopPowerButton.png" "$resources/MacDesktopPowerButton.png"
 mkdir -p "$resources/RecoveryTemplate"
-/usr/bin/ditto "$recovery_template" "$resources/RecoveryTemplate/Aurora Installer.app"
-strip_installed_swift "$resources/RecoveryTemplate/Aurora Installer.app/Contents/MacOS/OmarchyRecovery"
+/usr/bin/ditto "$recovery_template" "$resources/RecoveryTemplate/$INSTALLER_APP_NAME.app"
+strip_installed_swift "$resources/RecoveryTemplate/$INSTALLER_APP_NAME.app/Contents/MacOS/OmarchyRecovery"
 codesign --force --sign "$signing_identity" "${timestamp_arguments[@]}" \
-  --options runtime "$resources/RecoveryTemplate/Aurora Installer.app"
-[[ $("$resources/RecoveryTemplate/Aurora Installer.app/Contents/MacOS/OmarchyRecovery" --build-mode) == recovery ]] \
+  --options runtime "$resources/RecoveryTemplate/$INSTALLER_APP_NAME.app"
+[[ $("$resources/RecoveryTemplate/$INSTALLER_APP_NAME.app/Contents/MacOS/OmarchyRecovery" --build-mode) == recovery ]] \
   || fail "stripped Recovery template no longer reports Recovery mode"
 if [[ $sealed_catalog_available == "true" ]]; then
   install -m 0444 "$sealed_catalog" "$resources/Release/catalog.json"

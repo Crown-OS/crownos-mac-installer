@@ -1,3 +1,34 @@
+# CrownOS Installer
+
+CrownOS Installer puts CrownOS on an Apple Silicon Mac, next to macOS. It installs Aurora's stock Aurora Alarm minimal image, unchanged, and a thin CrownOS layer that sets up the CrownOS desktop on first boot.
+
+Based on the Aurora Installer by Aurora Silicon (MIT). Not provided or endorsed by Aurora Silicon. The original license and provenance files are kept in this repository.
+
+## Install
+
+The app is signed ad hoc: CrownOS has no Apple Developer ID, so macOS will not open it with a double-click the first time.
+
+1. Download `CrownOS-Installer-<version>.dmg` (or `.zip`) from the [releases](https://github.com/Crown-OS/crownos-mac-installer/releases).
+2. Drag **CrownOS Installer** to **Applications**.
+3. Clear the download quarantine:
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/CrownOS Installer.app"
+   ```
+   Or open the app once, then choose **System Settings → Privacy & Security → Open Anyway**.
+4. Optional: if macOS still refuses it, re-sign it locally:
+   ```sh
+   codesign --force --deep -s - "/Applications/CrownOS Installer.app"
+   ```
+
+## For maintainers
+
+- Identity, hosting and the catalog location: `macOS/Packaging/identity.conf` (the catalog is `INSTALLER_PUBLIC_BASE/INSTALLER_STREAM_PATH/catalog.signed.json`). After changing it, regenerate `macOS/Release/release.json` with `macOS/scripts/make-release-descriptor --adhoc`.
+- Catalog trust root: `keys/crownos-catalog.ed25519.pub` (raw 32 bytes), copied to `macOS/Release/trust-root.ed25519.pub`, with its SHA-256 in `INSTALLER_TRUST_ROOT_FINGERPRINT`. The key committed now is a placeholder; replace it with the real catalog key.
+- The one distribution is `macOS/Sources/AuroraAppleInstaller/Distributions/CrownOS.swift`, profile `crownos-desktop`, layout `alarm-btrfs-v1`.
+- CI: `.github/workflows/build-app.yml`. Upstream's workflows, which need Aurora's infrastructure and Apple secrets, are parked in `.github/upstream-workflows-disabled/`.
+
+---
+
 # Aurora Installer
 
 A native macOS app for installing Aurora Linux on Apple Silicon Macs.

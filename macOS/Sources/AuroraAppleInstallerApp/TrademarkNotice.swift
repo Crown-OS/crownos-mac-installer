@@ -5,7 +5,9 @@ import AppKit
 /// KDE's follow the attribution those projects publish.
 enum TrademarkNotice {
   static let text = [
-    "Aurora is an independent project. It is not provided, supported or endorsed by "
+    "CrownOS Installer is based on the Aurora Installer by Aurora Silicon (MIT). "
+      + "Not provided or endorsed by Aurora Silicon.",
+    "CrownOS is an independent project. It is not provided, supported or endorsed by "
       + "the Fedora Project, Red Hat, Arch Linux, Arch Linux ARM, the NixOS project, "
       + "the Debian project, KDE e.V., the GNOME Foundation or Apple.",
     "Fedora® is a registered trademark of Red Hat, Inc., or its subsidiaries in the "

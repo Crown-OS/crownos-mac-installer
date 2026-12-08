@@ -521,7 +521,7 @@ struct AuroraAppleInstallerApp: App {
         Divider()
       }
       CommandGroup(replacing: .appInfo) {
-        Button("About Aurora Installer") {
+        Button("About CrownOS Installer") {
           NSApplication.shared.orderFrontStandardAboutPanel(options: [
             .credits: TrademarkNotice.credits
           ])

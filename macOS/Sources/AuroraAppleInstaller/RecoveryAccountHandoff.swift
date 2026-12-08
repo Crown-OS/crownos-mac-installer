@@ -133,7 +133,7 @@
       }
       _ = try AccountNativeCommand.checked("/sbin/mount", ["-u", "-w", mount])
       let system = URL(fileURLWithPath: mount, isDirectory: true)
-      let destination = system.appendingPathComponent("Aurora Installer.app", isDirectory: true)
+      let destination = system.appendingPathComponent(InstallerProductIdentity.recoveryAppBundleName, isDirectory: true)
       try resumeAppUpdate(system: system, target: target)
       let configuration = try installationConfiguration(system: system)
       guard let config = try JSONSerialization.jsonObject(with: configuration) as? [String: Any],
@@ -144,7 +144,7 @@
       // Keep installation inputs outside the immutable, signed Recovery app.
       // Older installations are verified and migrated before replacing their app.
       _ = try RecoveryInstallData.migrateLegacy(
-        system: system, appName: "Aurora Installer.app", target: target)
+        system: system, appName: InstallerProductIdentity.recoveryAppBundleName, target: target)
       try RecoveryAccountInstaller.refreshMountedGroup(target)
       let scratch = system.appendingPathComponent(
         ".aurora-recovery-update-\(UUID().uuidString)", isDirectory: true)
@@ -271,7 +271,7 @@
       read: (URL, Int) throws -> Data = RecoveryAccountInstaller.protectedRead
     ) throws -> Data {
       let path = try RecoveryInstallData.configuration(
-        system: system, appName: "Aurora Installer.app")
+        system: system, appName: InstallerProductIdentity.recoveryAppBundleName)
       return try read(path, 65536)
     }
 

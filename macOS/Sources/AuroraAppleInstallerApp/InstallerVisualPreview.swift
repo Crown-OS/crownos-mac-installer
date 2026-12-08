@@ -45,7 +45,7 @@
             contentAlignment: ["loading", "preparing", "download", "existing"].contains(screen)
               ? .center : .top
           ) {
-            InstallerMasthead(distribution: .fedora, device: .simulation)
+            InstallerMasthead(distribution: .crownos, device: .simulation)
           } content: {
             VStack(alignment: .leading, spacing: Space.l) {
               stage

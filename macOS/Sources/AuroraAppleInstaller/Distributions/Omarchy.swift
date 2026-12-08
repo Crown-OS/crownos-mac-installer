@@ -17,7 +17,7 @@ extension DistributionDescriptor {
 }
 
 #if AURORA_ENABLE_OMARCHY
-  private let omarchyAvailability = DistributionDescriptor.Availability.everyone
+  private let omarchyAvailability = DistributionDescriptor.Availability.hidden  // CrownOS: never offered
 #else
   private let omarchyAvailability = DistributionDescriptor.Availability.hidden
 #endif

@@ -3,19 +3,19 @@
   "default_channel": "testing",
   "channels": {
     "stable": {
-      "catalog_url": "https://aurorasilicon.org/aurora-distributions/installer/channels/stable/catalog.signed.json"
+      "catalog_url": "https://github.com/Crown-OS/crownos-mac/releases/latest/download/catalog.stable.signed.json"
     },
     "rc": {
-      "catalog_url": "https://aurorasilicon.org/aurora-distributions/installer/channels/rc/catalog.signed.json"
+      "catalog_url": "https://github.com/Crown-OS/crownos-mac/releases/latest/download/catalog.rc.signed.json"
     },
     "testing": {
-      "catalog_url": "https://aurorasilicon.org/aurora-distributions/installer/channels/testing/catalog.signed.json"
+      "catalog_url": "https://github.com/Crown-OS/crownos-mac/releases/latest/download/catalog.signed.json"
     },
     "edge": {
-      "catalog_url": "https://aurorasilicon.org/aurora-distributions/installer/channels/edge-alpha/catalog.signed.json"
+      "catalog_url": "https://github.com/Crown-OS/crownos-mac/releases/latest/download/catalog.edge.signed.json"
     }
   },
-  "trust_root_fingerprint": "sha256:5e510a663c3765a9a6ffe78085f330f9ba83a11cbd4621385791ec4e98aee5ed",
-  "helper_mach_service_name": "org.aurorasilicon.installer.helper",
-  "helper_code_signing_requirement": "identifier \"org.aurorasilicon.installer.helper\""
+  "trust_root_fingerprint": "sha256:f976535b5d81e272f0183cdf55a13918c42411eb338a8192b7217150bc2bcaa1",
+  "helper_mach_service_name": "org.crownos.installer.helper",
+  "helper_code_signing_requirement": "identifier \"org.crownos.installer.helper\""
 }

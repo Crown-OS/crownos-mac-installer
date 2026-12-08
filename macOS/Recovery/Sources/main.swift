@@ -723,7 +723,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // One fixed window: keep AppKit's tab items out of the View menu.
     NSWindow.allowsAutomaticWindowTabbing = false
     let window = InstallerWindow()
-    window.title = "Aurora Installer"
+    window.title = "CrownOS Installer"
     window.isOpaque = true
     window.backgroundColor = .windowBackgroundColor
     window.hasShadow = true
@@ -765,13 +765,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       menu.addItem(item)
       return result
     }
-    let application = submenu("Aurora Installer")
+    let application = submenu("CrownOS Installer")
     application.addItem(
-      withTitle: "About Aurora Installer",
+      withTitle: "About CrownOS Installer",
       action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
     application.addItem(.separator())
     application.addItem(
-      withTitle: "Hide Aurora Installer", action: #selector(NSApplication.hide(_:)),
+      withTitle: "Hide CrownOS Installer", action: #selector(NSApplication.hide(_:)),
       keyEquivalent: "h")
     let hideOthers = application.addItem(
       withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)),
@@ -782,7 +782,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       keyEquivalent: "")
     application.addItem(.separator())
     application.addItem(
-      withTitle: "Quit Aurora Installer", action: #selector(NSApplication.terminate(_:)),
+      withTitle: "Quit CrownOS Installer", action: #selector(NSApplication.terminate(_:)),
       keyEquivalent: "q")
 
     let edit = submenu("Edit")
@@ -927,7 +927,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc private func showPreviewHelp(_ sender: Any?) {
     let alert = NSAlert()
-    alert.messageText = "Aurora Installer"
+    alert.messageText = "CrownOS Installer"
     alert.informativeText =
       RecoveryActions.inRecovery
       ? "Install or restore Aurora startup software. The aura command is available in Recovery Terminal after opening this app."

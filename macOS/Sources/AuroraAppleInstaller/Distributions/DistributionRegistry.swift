@@ -1,7 +1,11 @@
 /// The single list of distributions. Array order is chooser order; a
 /// new distribution is one line here plus its descriptor file.
 public enum DistributionRegistry {
-  public static let all: [DistributionDescriptor] = [.fedora, .arch, .nixos, .debian, .omarchy]
+  /// CrownOS is the only installable entry; the Aurora entries stay hidden so
+  /// their names still recognize earlier installations.
+  public static let all: [DistributionDescriptor] = [
+    .crownos, .fedora, .arch, .nixos, .debian, .omarchy,
+  ]
 
   /// What this build can install: every entry that is not hidden.
   public static var installable: [DistributionDescriptor] {

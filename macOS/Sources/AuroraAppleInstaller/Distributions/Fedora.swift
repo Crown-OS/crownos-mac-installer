@@ -12,6 +12,6 @@ extension DistributionDescriptor {
       + "Red Hat, Inc., or its subsidiaries in the United States and other countries.",
     legacyTitles: ["Fedora Aurora Remix"],
     payloadLayouts: [.init("fedora-btrfs-v1", filesystem: "btrfs")],
-    availability: .everyone,
+    availability: .hidden,
     summary: "Polished, up to date", logo: "fedora")
 }

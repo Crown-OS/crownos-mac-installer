@@ -17,7 +17,7 @@
       case .interrupted:
         "The helper stopped before it confirmed the result. Your installation is kept. Check its record before you continue."
       case .unavailable:
-        "Couldn’t reach the saved installation. Open this version of Aurora Installer again."
+        "Couldn’t reach the saved installation. Open this version of CrownOS Installer again."
       case .historyFull:
         "The installer’s saved records need cleanup before another installation can start."
       case .notAdmitted:

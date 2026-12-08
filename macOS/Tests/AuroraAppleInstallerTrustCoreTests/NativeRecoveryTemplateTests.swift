@@ -396,7 +396,7 @@
         InstallerProductIdentity.clientRequirementEnvironmentVariable: client
       ])
       XCTAssertTrue(
-        requirement?.contains("identifier \"org.aurorasilicon.recovery.recovery\"") == true)
+        requirement?.contains("identifier \"org.crownos.recovery.recovery\"") == true)
       XCTAssertTrue(requirement?.contains("ABCDE12345") == true)
     }
 

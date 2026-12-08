@@ -211,12 +211,12 @@ final class InstallerLogWindowController: NSWindowController, NSWindowDelegate,
     save(
       InstallerLogFormat.document(
         visible, filter: filter, search: search, kept: log.truncated ? log.displayLimit : nil),
-      name: "Aurora Installer Log")
+      name: "CrownOS Installer Log")
   }
 
   /// Save Full Log…: every line of every attempt this session, from their files.
   @objc func saveFullPressed() {
-    save(log.sessionText(), name: "Aurora Installer Full Log")
+    save(log.sessionText(), name: "CrownOS Installer Full Log")
   }
 
   private func save(_ text: String, name: String) {

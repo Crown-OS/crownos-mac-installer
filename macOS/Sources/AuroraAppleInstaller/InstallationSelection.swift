@@ -38,6 +38,7 @@ public struct AuroraDistribution: RawRepresentable, Hashable, Codable, Identifia
   public static let nixos = Self(id: "nixos")
   public static let omarchy = Self(id: "omarchy")
   public static let debian = Self(id: "debian")
+  public static let crownos = Self(id: "crownos")
 
   /// Every registered distribution, hidden ones included, in chooser order.
   public static var allCases: [Self] { DistributionRegistry.all.map(\.distribution) }
@@ -96,6 +97,8 @@ public struct AuroraDesktop: RawRepresentable, Hashable, Codable, Identifiable, 
   public static let gnome = Self(id: "gnome")
   public static let minimal = Self(id: "minimal")
   public static let hyprland = Self(id: "hyprland")
+  /// CrownOS's desktop: the profile id is `crownos-desktop`.
+  public static let crownosDesktop = Self(id: "desktop")
 
   public static var allCases: [Self] { DistributionRegistry.desktops.map(\.desktop) }
 
@@ -113,7 +116,7 @@ public struct AuroraInstallationSelection: Equatable, Codable, Sendable {
   public var distribution: AuroraDistribution
   public var desktop: AuroraDesktop
 
-  public init(distribution: AuroraDistribution = .fedora, desktop: AuroraDesktop? = nil) {
+  public init(distribution: AuroraDistribution = .crownos, desktop: AuroraDesktop? = nil) {
     self.distribution = distribution
     self.desktop = desktop ?? distribution.defaultDesktop
   }

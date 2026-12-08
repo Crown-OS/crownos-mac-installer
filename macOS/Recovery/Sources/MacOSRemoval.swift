@@ -144,13 +144,13 @@ enum MacOSRemoval {
       return MacOSRemovalNeedsOwner(
         canCreate: true,
         message:
-          "This installation has no recovery account of its own yet. Create it first (Aurora Installer → Utilities → Create Recovery Account…), authorize it in Startup Disk, and come back. macOS was not removed, because without that account nobody could change this Mac’s startup security afterwards."
+          "This installation has no recovery account of its own yet. Create it first (CrownOS Installer → Utilities → Create Recovery Account…), authorize it in Startup Disk, and come back. macOS was not removed, because without that account nobody could change this Mac’s startup security afterwards."
       )
     case "allocating", "creating":
       return MacOSRemovalNeedsOwner(
         canCreate: false,
         message:
-          "This installation’s recovery account wasn’t finished. Quit and open Aurora Installer again in this Recovery to finish it, authorize it in Startup Disk, then come back. macOS was not removed."
+          "This installation’s recovery account wasn’t finished. Quit and open CrownOS Installer again in this Recovery to finish it, authorize it in Startup Disk, then come back. macOS was not removed."
       )
     default:
       return MacOSRemovalNeedsOwner(
@@ -168,7 +168,7 @@ enum MacOSRemoval {
       - macOS and macOS apps are gone. Aurora is the only system on this Mac.
       - Apple's macOS and firmware updates no longer arrive by themselves. The Mac's
         system firmware stays at its current version; Aurora's startup firmware is
-        updated by Aurora Installer's startup-firmware path.
+        updated by CrownOS Installer's startup-firmware path.
       - Startup security changes need \(owner)'s password, in this Recovery.
       - To get macOS back you erase the Mac in DFU mode (a second Mac with Finder or
         Apple Configurator, or a Linux computer with idevicerestore) and restore it.
@@ -245,7 +245,7 @@ enum MacOSRemoval {
     }
     guard macOS.count == 1 else {
       throw refuse(
-        "This disk has \(macOS.count) macOS installations. Remove the extra ones with Aurora Installer’s Erase first, so it’s clear which one goes."
+        "This disk has \(macOS.count) macOS installations. Remove the extra ones with CrownOS Installer’s Erase first, so it’s clear which one goes."
       )
     }
     let (target, partition) = macOS[0]

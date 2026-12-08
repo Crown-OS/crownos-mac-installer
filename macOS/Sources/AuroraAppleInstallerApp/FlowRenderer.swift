@@ -136,7 +136,7 @@
       let live = InstallerLogStore()
       InstallerLog.setProcessBuffer(live.buffer)
       defer { InstallerLog.setProcessBuffer(InstallerLogStore.shared.buffer) }
-      InstallerLog.progress("Aurora Installer started (simulation; nothing is saved to disk)")
+      InstallerLog.progress("CrownOS Installer started (simulation; nothing is saved to disk)")
       let session = InstallerSession(
         environment: InstallerSimulationEnvironment(
           scenario: .recoveryRetry, delay: .milliseconds(150)),

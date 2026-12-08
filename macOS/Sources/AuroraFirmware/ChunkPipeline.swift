@@ -38,7 +38,7 @@ final class ChunkPipeline: @unchecked Sendable {
     stages = handlers.enumerated().map { index, handle in
       Stage(
         queue: DispatchQueue(
-          label: "org.aurorasilicon.chunk-pipeline.stage-\(index)", qos: .userInitiated),
+          label: "org.crownos.chunk-pipeline.stage-\(index)", qos: .userInitiated),
         handle: handle)
     }
   }
