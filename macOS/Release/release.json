@@ -15,7 +15,7 @@
       "catalog_url": "https://github.com/aarav50/crownos-mac/releases/latest/download/catalog.edge.signed.json"
     }
   },
-  "trust_root_fingerprint": "sha256:f976535b5d81e272f0183cdf55a13918c42411eb338a8192b7217150bc2bcaa1",
+  "trust_root_fingerprint": "sha256:d72af7a81a288da24ffa29bf364c180a544b06430c26ee0ae1249220f6f4ed66",
   "helper_mach_service_name": "org.crownos.installer.helper",
   "helper_code_signing_requirement": "identifier \"org.crownos.installer.helper\""
 }
