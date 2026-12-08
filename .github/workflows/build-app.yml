@@ -51,7 +51,8 @@ jobs:
           export AURORA_RECOVERY_TEMPLATE="$RUNNER_TEMP/recovery-template/$INSTALLER_APP_NAME.app"
           bash Packaging/build-app.sh "$RUNNER_TEMP/release" "$RUNNER_TEMP/application"
           app="$RUNNER_TEMP/application/$INSTALLER_APP_NAME.app"
-          codesign --force --deep --sign - "$app"
+          # build-app.sh already signed it ad hoc and pinned the helper; re-signing
+          # with --deep would change the helper cdhash it pinned. Only check it.
           codesign --verify --deep --strict --verbose=2 "$app"
           echo "APP=$app" >> "$GITHUB_ENV"
           echo "STEM=$INSTALLER_FILE_STEM-$AURORA_APP_VERSION" >> "$GITHUB_ENV"
