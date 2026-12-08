@@ -17,10 +17,7 @@ permissions:
 
 jobs:
   build:
-    # Pushes, tags and manual runs build on the maintainer's Mac (labels
-    # self-hosted, macOS, m5). Pull requests stay on GitHub's runners, so code
-    # from forks never runs there.
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '"macos-26"' || '["self-hosted", "macOS", "m5"]') }}
+    runs-on: macos-26
     defaults:
       run:
         working-directory: macOS
