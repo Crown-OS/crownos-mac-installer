@@ -45,9 +45,6 @@ jobs:
         env:
           AURORA_APP_SIGNING_IDENTITY: "-"
           AURORA_ENABLE_OMARCHY: "0"
-          # Ad hoc builds can't install their helper; the package does, pinned
-          # to this app's exact cdhash. build-developer-pkg.sh requires the flag.
-          AURORA_DEVELOPER_BUILD: "1"
           AURORA_APP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('0.1.{0}', github.run_number) }}
         run: |
           set -euo pipefail
@@ -74,12 +71,15 @@ jobs:
           ln -s /Applications "$staging/Applications"
           hdiutil create -volname "CrownOS Installer" -srcfolder "$staging" \
             -fs HFS+ -format UDZO "$RUNNER_TEMP/out/$STEM.dmg"
-          bash Packaging/build-developer-pkg.sh "$APP" "$RUNNER_TEMP/out/$STEM.pkg"
+          # Ad hoc builds can't install their helper; the package does, pinned
+          # to this app's exact cdhash. build-developer-pkg.sh requires the flag.
+          AURORA_DEVELOPER_BUILD=1 bash Packaging/build-developer-pkg.sh "$APP" "$RUNNER_TEMP/out/$STEM.pkg"
           # Fixed names, so the releases/latest/download link never changes.
           cp "$RUNNER_TEMP/out/$STEM.pkg" "$RUNNER_TEMP/out/CrownOS-Installer.pkg"
           cp "$RUNNER_TEMP/out/$STEM.dmg" "$RUNNER_TEMP/out/CrownOS-Installer.dmg"
           cp "$RUNNER_TEMP/out/$STEM.zip" "$RUNNER_TEMP/out/CrownOS-Installer.zip"
           (cd "$RUNNER_TEMP/out" && shasum -a 256 -- * | tee SHA256SUMS)
+
 
       - uses: actions/upload-artifact@v4
         with:
