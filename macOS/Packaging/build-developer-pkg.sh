@@ -11,8 +11,12 @@ app="$(cd "$1" && pwd -P)"
 output="$2"
 [[ $output == /* ]] || output="$PWD/$output"
 [[ ! -e $output ]] || fail "output already exists"
-[[ $(/usr/bin/plutil -extract AuroraDeveloperBuild raw -o - "$app/Contents/Info.plist") == true ]] \
-  || fail "app is not an explicit developer build"
+# An ad hoc app can't install its helper itself; the package pins the helper
+# to this app's exact cdhash below, so ad hoc release builds qualify too.
+if [[ $(/usr/bin/plutil -extract AuroraDeveloperBuild raw -o - "$app/Contents/Info.plist" 2>/dev/null) != true ]]; then
+  grep -qx 'Signature=adhoc' <<<"$(/usr/bin/codesign --display --verbose=2 "$app" 2>&1)" \
+    || fail "app is neither an explicit developer build nor signed ad hoc"
+fi
 [[ $(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist") == "$INSTALLER_APP_IDENTIFIER" ]] \
   || fail "unexpected app identifier"
 /usr/bin/codesign --verify --deep --strict "$app"
