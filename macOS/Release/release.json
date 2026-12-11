@@ -3,16 +3,16 @@
   "default_channel": "testing",
   "channels": {
     "stable": {
-      "catalog_url": "https://github.com/aarav50/crownos-mac/releases/latest/download/catalog.stable.signed.json"
+      "catalog_url": "https://github.com/Crown-OS/crownos-mac/releases/latest/download/catalog.stable.signed.json"
     },
     "rc": {
-      "catalog_url": "https://github.com/aarav50/crownos-mac/releases/latest/download/catalog.rc.signed.json"
+      "catalog_url": "https://github.com/Crown-OS/crownos-mac/releases/latest/download/catalog.rc.signed.json"
     },
     "testing": {
-      "catalog_url": "https://github.com/aarav50/crownos-mac/releases/latest/download/catalog.signed.json"
+      "catalog_url": "https://github.com/Crown-OS/crownos-mac/releases/latest/download/catalog.signed.json"
     },
     "edge": {
-      "catalog_url": "https://github.com/aarav50/crownos-mac/releases/latest/download/catalog.edge.signed.json"
+      "catalog_url": "https://github.com/Crown-OS/crownos-mac/releases/latest/download/catalog.edge.signed.json"
     }
   },
   "trust_root_fingerprint": "sha256:d72af7a81a288da24ffa29bf364c180a544b06430c26ee0ae1249220f6f4ed66",
