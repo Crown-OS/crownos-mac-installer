@@ -96,6 +96,15 @@ class RequireAea(unittest.TestCase):
 class Find(unittest.TestCase):
     IMAGES = [("26B7124", "https://a"), ("26B123", "https://b")]
 
+    def test_board_variants_can_share_one_root_image(self):
+        data = plistlib.loads(manifest("fixture", "1.0", ["alpha", "alpha", "beta"]))
+        self.assertEqual(ipsw.os_member(data, "alpha"), "fixture-alpha.dmg.aea")
+        self.assertEqual(ipsw.os_member(data, "beta"), "fixture-beta.dmg.aea")
+        self.assertIsNone(ipsw.os_member(data, "other"))
+        data["BuildIdentities"][1]["Manifest"]["OS"]["Info"]["Path"] = "second.dmg.aea"
+        with self.assertRaises(ipsw.IpswError):
+            ipsw.os_member(data, "alpha")
+
     def test_first_image_carrying_the_board(self):
         oz = zips({"https://a": manifest("26B7124", "27.2", ["j999"]),
                    "https://b": manifest("26B123", "27.2", ["j473", "j713"])})
