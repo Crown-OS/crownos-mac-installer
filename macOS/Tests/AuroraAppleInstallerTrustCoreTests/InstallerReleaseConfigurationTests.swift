@@ -114,9 +114,7 @@
       }
     }
 
-    /// The descriptor this repository ships: Testing by default, and every
-    /// channel inside the release stream, away from the MX Mac feeds at the
-    /// root of the same host.
+    /// The testing catalog uses the original asset name on the CrownOS GitHub release.
     func testTheShippedDescriptorDefaultsToTestingInsideTheReleaseStream() throws {
       let release = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -128,10 +126,13 @@
       )
 
       XCTAssertEqual(configuration.defaultChannel, .testing)
+      let base = InstallerBuildConfiguration.publicBase
+      let stream = InstallerBuildConfiguration.streamPath
       for channel in ReleaseChannel.allCases {
+        let suffix = channel == .testing ? "" : ".\(channel.rawValue)"
         XCTAssertEqual(
           configuration.catalogURL(for: channel).absoluteString,
-          "\(InstallerBuildConfiguration.publicBase)/\(InstallerBuildConfiguration.streamPath)/channels/\(channel == .edge ? "edge-alpha" : channel.rawValue)/catalog.signed.json"
+          "\(base)/\(stream)/catalog\(suffix).signed.json"
         )
       }
       XCTAssertFalse(InstallerBuildConfiguration.streamPath.isEmpty)
