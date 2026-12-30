@@ -57,6 +57,9 @@ let package = Package(
       targets: ["AuroraInstallerCLI"]
     ),
   ],
+  dependencies: [
+    .package(path: "DistributionCatalog")
+  ],
   targets: [
     .executableTarget(name: "AuroraFirmwareRecipeGenerator"),
     .plugin(
@@ -110,7 +113,10 @@ let package = Package(
     ),
     .target(
       name: "AuroraAppleInstallerTrustCore",
-      dependencies: ["AuroraInstallerSystem", "RecoveryAccountCore", "AuroraFirmware"],
+      dependencies: [
+        "AuroraInstallerSystem", "RecoveryAccountCore", "AuroraFirmware",
+        .product(name: "DistributionCatalog", package: "DistributionCatalog"),
+      ],
       path: "Sources/AuroraAppleInstaller",
       swiftSettings: localPayloadTestSettings + omarchySettings,
       plugins: ["AuroraInstallerIdentityPlugin"]
@@ -145,6 +151,7 @@ let package = Package(
       name: "AuroraAppleInstallerTrustCoreTests",
       dependencies: [
         "AuroraAppleInstallerTrustCore", "RecoveryAccountCore", "NativeFirmwareFixtureSupport",
+        .product(name: "DistributionCatalog", package: "DistributionCatalog"),
       ],
       path: "Tests/AuroraAppleInstallerTrustCoreTests",
       resources: [.copy("Fixtures")],

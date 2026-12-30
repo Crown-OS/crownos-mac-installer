@@ -1317,6 +1317,22 @@
             remedy:
               "Check your internet connection and try again, or choose another channel from the Release channel menu."
           )
+        case .noVerifiedRelease:
+          return FailureDisplay(
+            headline: "There’s no release for this Mac",
+            plainDetail:
+              "CrownOS has no verified stable release for this Mac model. Nothing was installed.",
+            technicalDetail: technical,
+            remedy: "Look at crownos.org for the supported Macs."
+          )
+        case .installerUpdateRequired(let version):
+          return FailureDisplay(
+            headline: "This installer is too old",
+            plainDetail:
+              "This release needs CrownOS Installer \(version) or newer. Nothing was installed.",
+            technicalDetail: technical,
+            remedy: "Download the newest installer from crownos.org, then try again."
+          )
         case .invalidCatalogEnvelope, .invalidCatalogSignature,
           .invalidCatalogChannel, .oversizedDocument:
           return FailureDisplay(

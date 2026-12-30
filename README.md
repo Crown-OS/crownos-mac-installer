@@ -1,31 +1,31 @@
 # CrownOS Installer
 
-CrownOS Installer puts CrownOS on an Apple Silicon Mac, next to macOS. It installs Aurora's stock Aurora Alarm minimal image, unchanged, and a thin CrownOS layer that sets up the CrownOS desktop on first boot.
+CrownOS Installer puts CrownOS on a Mac, next to macOS. On an Apple Silicon Mac it installs Aurora's stock Aurora Alarm minimal image, unchanged, and a thin CrownOS layer that sets up the CrownOS desktop on first boot.
 
 Based on the Aurora Installer by Aurora Silicon (MIT). Not provided or endorsed by Aurora Silicon. The original license and provenance files are kept in this repository.
 
 ## Install
 
-The app is signed ad hoc: CrownOS has no Apple Developer ID, so macOS will not open it with a double-click the first time.
+There are two kinds of builds:
 
-1. Download [CrownOS-Installer.dmg](https://github.com/aarav50/crownos-mac-installer/releases/latest/download/CrownOS-Installer.dmg) (the newest build of `main`).
-2. Drag **CrownOS Installer** to **Applications**.
-3. Clear the download quarantine:
-   ```sh
-   xattr -dr com.apple.quarantine "/Applications/CrownOS Installer.app"
-   ```
-   Or open the app once, then choose **System Settings → Privacy & Security → Open Anyway**.
-4. Optional: if macOS still refuses it, re-sign it locally:
-   ```sh
-   codesign --force --deep -s - "/Applications/CrownOS Installer.app"
-   ```
+| Build | Signature | Channel | Macs |
+| --- | --- | --- | --- |
+| Release `v<version>` | Developer ID, notarized by Apple | Stable, from the signed CrownOS distribution catalog | Apple silicon and Intel models that the catalog lists |
+| Testing `app-<number>` | Ad hoc, no Apple Developer ID | Testing | Apple silicon |
+
+**Release:** download the `.pkg` for your Mac from [Releases](https://github.com/Crown-OS/crownos-mac-installer/releases) and open it. There is no release yet. A release needs the qualification of each Mac model first. For an Intel Mac, read [Install CrownOS beside macOS on an Intel Mac](macOS/docs/intel-mac.md).
+
+**Testing:** macOS does not open an ad hoc build with a double-click the first time.
+
+1. Download `CrownOS-Installer.pkg` from the newest `app-<number>` release and open it. It installs the app and its helper.
+2. If macOS blocks it, choose **System Settings → Privacy & Security → Open Anyway**.
 
 ## For maintainers
 
 - Identity, hosting and the catalog location: `macOS/Packaging/identity.conf` (the catalog is `INSTALLER_PUBLIC_BASE/INSTALLER_STREAM_PATH/catalog.signed.json`). After changing it, regenerate `macOS/Release/release.json` with `macOS/scripts/make-release-descriptor --adhoc`.
 - Catalog trust root: `keys/crownos-catalog.ed25519.pub` (raw 32 bytes), copied to `macOS/Release/trust-root.ed25519.pub`, with its SHA-256 in `INSTALLER_TRUST_ROOT_FINGERPRINT`. The key committed now is a placeholder; replace it with the real catalog key.
 - The one distribution is `macOS/Sources/AuroraAppleInstaller/Distributions/CrownOS.swift`, profile `crownos-desktop`, layout `alarm-btrfs-v1`.
-- CI: `.github/workflows/build-app.yml`. Upstream's workflows, which need Aurora's infrastructure and Apple secrets, are parked in `.github/upstream-workflows-disabled/`.
+- CI: `.github/workflows/build-app.yml` makes the testing builds and `.github/workflows/release-app.yml` the signed release. [Signed releases](macOS/docs/release.md) lists the secrets, the artifacts and the file names. Upstream's workflows, which need Aurora's infrastructure and Apple secrets, are parked in `.github/upstream-workflows-disabled/`.
 
 ---
 

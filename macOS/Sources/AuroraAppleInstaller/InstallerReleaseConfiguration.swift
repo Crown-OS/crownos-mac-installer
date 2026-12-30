@@ -22,6 +22,11 @@
     /// The release list could not be downloaded: the network request itself
     /// failed (its `URLError` code).
     case catalogUnreachable(Int)
+    /// The distribution catalog is not authentic, or it has no stable release
+    /// for this Mac model.
+    case noVerifiedRelease
+    /// The release needs this version of the installer, or a newer one.
+    case installerUpdateRequired(String)
   }
 
   /// The release channels a build can read: the same four Aurora offers,
@@ -437,13 +442,21 @@
     public static let maximumEnvelopeBytes = 1_572_864
 
     private let downloader: any ReleaseDocumentDownloading
+    /// The source of the Stable channel in a release build.
+    private let distribution: DistributionReleaseCatalog?
 
     public init() {
-      downloader = URLSessionReleaseDocumentDownloader()
+      let downloader = URLSessionReleaseDocumentDownloader()
+      self.downloader = downloader
+      distribution = .linked(downloader: downloader)
     }
 
-    init(downloader: any ReleaseDocumentDownloading) {
+    init(
+      downloader: any ReleaseDocumentDownloading,
+      distribution: DistributionReleaseCatalog? = nil
+    ) {
       self.downloader = downloader
+      self.distribution = distribution
     }
 
     public func fetch(
@@ -470,11 +483,15 @@
 
       let envelope: Data
       do {
-        envelope = try await downloader.download(
-          from: configuration.catalogURL(for: channel),
-          maximumBytes: Self.maximumEnvelopeBytes,
-          role: "catalog-envelope"
-        )
+        if channel == .stable, let distribution {
+          envelope = try await distribution.envelope()
+        } else {
+          envelope = try await downloader.download(
+            from: configuration.catalogURL(for: channel),
+            maximumBytes: Self.maximumEnvelopeBytes,
+            role: "catalog-envelope"
+          )
+        }
       } catch {
         if channel == .edge,
           let configurationError = error as? InstallerReleaseConfigurationError,
