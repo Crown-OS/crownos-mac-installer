@@ -1,6 +1,8 @@
 #!/bin/bash
 # CI-only, temporary signing identity. Never retain keychains or credentials
 # in build artifacts; the called command receives only the identity and team.
+# With the APPLE_INSTALLER_* variables it also imports the Developer ID
+# Installer certificate, which signs packages.
 set -euo pipefail
 fail() { echo "apple-signing: $*" >&2; exit 1; }
 [[ $(uname -s) == Darwin && ${GITHUB_ACTIONS:-} == true ]] || fail 'requires an isolated macOS Actions runner'
@@ -8,6 +10,13 @@ fail() { echo "apple-signing: $*" >&2; exit 1; }
 : "${RUNNER_TEMP:?}" "${APPLE_CERTIFICATE_P12_BASE64:?}" "${APPLE_CERTIFICATE_PASSWORD:?}"
 [[ ${APPLE_TEAM_ID:-} =~ ^[A-Z0-9]{10}$ ]] || fail 'invalid team identifier'
 [[ ${APPLE_SIGNING_IDENTITY:-} =~ ^[A-Fa-f0-9]{40}$ ]] || fail 'invalid certificate fingerprint'
+sign_packages=false
+if [[ -n ${APPLE_INSTALLER_CERTIFICATE_P12_BASE64:-} ]]; then
+  : "${APPLE_INSTALLER_CERTIFICATE_PASSWORD:?}"
+  [[ ${APPLE_INSTALLER_SIGNING_IDENTITY:-} =~ ^[A-Fa-f0-9]{40}$ ]] \
+    || fail 'invalid installer certificate fingerprint'
+  sign_packages=true
+fi
 keychain_timeout=${AURORA_SIGNING_KEYCHAIN_TIMEOUT:-1200}
 [[ $keychain_timeout =~ ^[1-9][0-9]{0,3}$ ]] && (( keychain_timeout <= 7200 )) \
   || fail 'invalid signing keychain timeout'
@@ -59,12 +68,25 @@ security set-keychain-settings -lut "$keychain_timeout" "$keychain"
 security unlock-keychain -p "$keychain_password" "$keychain"
 security import "$scratch/signing.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" \
   -t cert -f pkcs12 -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+if [[ $sign_packages == true ]]; then
+  printf '%s' "$APPLE_INSTALLER_CERTIFICATE_P12_BASE64" | base64 --decode > "$scratch/installer.p12"
+  security import "$scratch/installer.p12" -k "$keychain" -P "$APPLE_INSTALLER_CERTIFICATE_PASSWORD" \
+    -t cert -f pkcs12 -T /usr/bin/productbuild -T /usr/bin/security >/dev/null
+fi
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
 security list-keychains -d user -s "$keychain" "${previous[@]}"
 security find-identity -v -p codesigning "$keychain" | grep -Fi "$APPLE_SIGNING_IDENTITY" >/dev/null \
   || fail 'the configured signing identity is unavailable'
+if [[ $sign_packages == true ]]; then
+  # productbuild takes the name of the certificate, not its fingerprint.
+  installer_identity=$(security find-identity -v "$keychain" | grep -Fi "$APPLE_INSTALLER_SIGNING_IDENTITY" \
+    | sed -n "s/.*\"\(Developer ID Installer: .* ($APPLE_TEAM_ID)\)\".*/\1/p" | head -n 1)
+  [[ -n $installer_identity ]] || fail 'the configured installer identity is unavailable'
+  export AURORA_PKG_SIGNING_IDENTITY="$installer_identity"
+fi
 export AURORA_SIGNING_KEYCHAIN="$keychain"
 export AURORA_APP_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY"
 export AURORA_TEAM_ID="$APPLE_TEAM_ID"
 unset APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD keychain_password
+unset APPLE_INSTALLER_CERTIFICATE_P12_BASE64 APPLE_INSTALLER_CERTIFICATE_PASSWORD
 "$@"

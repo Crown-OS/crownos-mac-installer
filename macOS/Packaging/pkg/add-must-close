@@ -5,22 +5,21 @@
 # under its old name; postinstall can then replace it and the new app can take
 # the single-instance lease.
 #
-# Usage: add-must-close <distribution.xml> <package identifier> <app bundle identifier>
+# Usage: add-must-close <distribution.xml> <package identifier> <app bundle identifier>...
 set -euo pipefail
 
 distribution=${1:-}
 package_identifier=${2:-}
-app_identifier=${3:-}
-[[ -f $distribution && ! -L $distribution && -n $package_identifier && -n $app_identifier ]] || {
-  echo "usage: add-must-close <distribution.xml> <package identifier> <app bundle identifier>" >&2
+[[ -f $distribution && ! -L $distribution && -n $package_identifier && -n ${3:-} ]] || {
+  echo "usage: add-must-close <distribution.xml> <package identifier> <app bundle identifier>..." >&2
   exit 64
 }
 
-python3 - "$distribution" "$package_identifier" "$app_identifier" <<'PY'
+python3 - "$@" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 
-path, package_identifier, app_identifier = sys.argv[1:4]
+path, package_identifier, *app_identifiers = sys.argv[1:]
 tree = ET.parse(path)
 root = tree.getroot()
 if root.tag != "installer-gui-script":
@@ -31,6 +30,7 @@ if root.find(".//must-close") is not None:
     sys.exit("add-must-close: the distribution already lists apps that must close")
 ref = ET.SubElement(root, "pkg-ref", {"id": package_identifier})
 must_close = ET.SubElement(ref, "must-close")
-ET.SubElement(must_close, "app", {"id": app_identifier})
+for app_identifier in app_identifiers:
+    ET.SubElement(must_close, "app", {"id": app_identifier})
 tree.write(path, encoding="utf-8", xml_declaration=True)
 PY

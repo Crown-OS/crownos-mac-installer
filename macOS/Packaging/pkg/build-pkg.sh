@@ -7,7 +7,7 @@
 # prompt) and never touches Login Items.
 #
 # Usage: build-pkg.sh --app <signed .app> --version <x.y.z> --out <output.pkg> \
-#          [--plist <daemon plist>]
+#          [--plist <daemon plist>] [--launcher-component <launcher .pkg>]
 #
 # The system daemon plist is derived from the plist the app embeds
 # (Contents/Library/LaunchDaemons), rewriting its bundle-relative BundleProgram
@@ -16,12 +16,14 @@
 # root, so it never starts a program from /Applications. Pass --plist only to
 # supply a daemon plist that already carries that Program; it is validated the
 # same way.
+#
+# --launcher-component adds the CrownUI launcher from launcher/build-component.sh.
 set -euo pipefail
 
 PKG_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../identity.conf
 source "$PKG_DIR/../identity.conf"
-APP="" PLIST="" VERSION="" OUT=""
+APP="" PLIST="" VERSION="" OUT="" LAUNCHER_COMPONENT=""
 INSTALLER_ID="$INSTALLER_PKG_SIGNING_IDENTITY"
 PKG_IDENTIFIER="$INSTALLER_PKG_IDENTIFIER"
 SCRIPTS="$PKG_DIR/scripts"
@@ -33,6 +35,7 @@ while [[ $# -gt 0 ]]; do
     --plist) PLIST="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
+    --launcher-component) LAUNCHER_COMPONENT="$2"; shift 2 ;;
     --installer-identity) INSTALLER_ID="$2"; shift 2 ;;
     *) echo "unknown arg: $1" >&2; exit 64 ;;
   esac
@@ -136,8 +139,15 @@ echo "=== productbuild (signed distribution) ==="
 # before it installs; otherwise the old app keeps running, postinstall has to
 # leave it in place and the new app can't take the single-instance lease.
 distribution="$work/distribution.xml"
-/usr/bin/productbuild --synthesize --package "$comp" "$distribution"
-"$PKG_DIR/add-must-close" "$distribution" "$PKG_IDENTIFIER" "$INSTALLER_APP_IDENTIFIER"
+# The launcher comes first, so postinstall can open it.
+packages=(--package "$comp")
+if [[ -n $LAUNCHER_COMPONENT ]]; then
+  /bin/cp "$LAUNCHER_COMPONENT" "$work/launcher.pkg"
+  packages=(--package "$work/launcher.pkg" "${packages[@]}")
+fi
+/usr/bin/productbuild --synthesize "${packages[@]}" "$distribution"
+"$PKG_DIR/add-must-close" "$distribution" "$PKG_IDENTIFIER" "$INSTALLER_APP_IDENTIFIER" \
+  "$INSTALLER_LAUNCHER_APP_IDENTIFIER"
 /usr/bin/productbuild \
   --distribution "$distribution" \
   --package-path "$work" \

@@ -1,14 +1,14 @@
 name: Build CrownOS Installer
 
-# Builds the app on Apple Silicon and signs it ad hoc (no Apple Developer ID),
-# then uploads a .zip and .dmg. Every push to main publishes them as the release
-# marked latest, so the newest app is always at
-#   https://github.com/<owner>/<repo>/releases/latest/download/CrownOS-Installer.dmg
-# A tag push (v*) publishes a versioned release the same way.
+# Testing builds. Builds the app on Apple Silicon and signs it ad hoc (no Apple
+# Developer ID), then uploads a .pkg, .zip and .dmg. Every push to main
+# publishes them as the release app-<run number>. It is marked latest only until
+# a signed release exists, so that releases/latest/download never goes back from
+# a signed package to an ad hoc one. release-app.yml makes the signed release
+# from a v* tag.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -32,6 +32,13 @@ jobs:
           xcodebuild -version
           xcrun swift --version
 
+      - name: Distribution catalog and Intel Mac tests
+        run: |
+          set -euo pipefail
+          xcrun swift test --package-path DistributionCatalog
+          xcrun swift test --package-path IntelMac
+          xcrun swift test --filter 'DistributionReleaseCatalogTests|InstallerReleaseConfigurationTests'
+
       - name: App icon
         run: |
           set -euo pipefail
@@ -45,10 +52,9 @@ jobs:
         env:
           AURORA_APP_SIGNING_IDENTITY: "-"
           AURORA_ENABLE_OMARCHY: "0"
-          AURORA_APP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('0.1.{0}', github.run_number) }}
+          AURORA_APP_VERSION: ${{ format('0.1.{0}', github.run_number) }}
         run: |
           set -euo pipefail
-          export AURORA_APP_VERSION="${AURORA_APP_VERSION#v}"
           source Packaging/identity.conf
           bash Recovery/build-app.sh recovery "$RUNNER_TEMP/recovery-template"
           export AURORA_RECOVERY_TEMPLATE="$RUNNER_TEMP/recovery-template/$INSTALLER_APP_NAME.app"
@@ -85,22 +91,35 @@ jobs:
           name: crownos-installer
           path: ${{ runner.temp }}/out/*
 
+      # Without the catalog verifier this app can check a Mac, but it cannot
+      # download an image. It is a build artifact only, never a release file.
+      - name: Intel Mac testing app
+        run: |
+          set -euo pipefail
+          bash IntelMac/Packaging/build-app.sh "$RUNNER_TEMP/intel"
+          ditto -c -k --sequesterRsrc "$RUNNER_TEMP/intel" "$RUNNER_TEMP/CrownOS-Installer-mac-intel-testing.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crownos-installer-mac-intel-testing
+          path: ${{ runner.temp }}/CrownOS-Installer-mac-intel-testing.zip
+
       - name: Release
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ $GITHUB_REF == refs/tags/v* ]]; then
-            tag=$GITHUB_REF_NAME
-          else
-            tag="app-$GITHUB_RUN_NUMBER"
-          fi
+          tag="app-$GITHUB_RUN_NUMBER"
+          signed_releases=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --exclude-drafts --json tagName \
+            --jq '[.[] | select(.tagName | test("^v[0-9]"))] | length')
+          latest=true
+          if (( signed_releases > 0 )); then latest=false; fi
           notes=$(printf '%s\n\n%s\n%s' \
             "Download CrownOS-Installer.pkg and open it. It installs the app and the helper that partitions the disk." \
             "If macOS blocks it, allow it in System Settings > Privacy & Security > Open Anyway." \
             "Ad-hoc signed: there is no Apple Developer ID. The .dmg and .zip hold the app alone, which can't install CrownOS.")
-          gh release create "$tag" "$RUNNER_TEMP/out"/* --latest --target "$GITHUB_SHA" \
+          gh release create "$tag" "$RUNNER_TEMP/out"/* --latest="$latest" --target "$GITHUB_SHA" \
             --repo "$GITHUB_REPOSITORY" --title "CrownOS Installer $tag" --notes "$notes"
           # Keep the five newest app-* builds.
           gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,createdAt \

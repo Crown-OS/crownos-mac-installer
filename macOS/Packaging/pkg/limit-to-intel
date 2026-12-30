@@ -1,0 +1,44 @@
+#!/bin/bash
+# Make a productbuild distribution refuse Apple silicon and old macOS versions
+# before anything is installed.
+#
+# Usage: limit-to-intel <distribution.xml> <minimum macOS version>
+set -euo pipefail
+
+distribution=${1:-}
+minimum_version=${2:-}
+[[ -f $distribution && ! -L $distribution && $minimum_version =~ ^[0-9]+\.[0-9]+$ ]] || {
+  echo "usage: limit-to-intel <distribution.xml> <minimum macOS version>" >&2
+  exit 64
+}
+
+python3 - "$distribution" "$minimum_version" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+path, minimum_version = sys.argv[1:3]
+tree = ET.parse(path)
+root = tree.getroot()
+if root.tag != "installer-gui-script":
+    sys.exit("limit-to-intel: not a productbuild distribution: %s" % path)
+if root.find("installation-check") is not None or root.find("allowed-os-versions") is not None:
+    sys.exit("limit-to-intel: the distribution already has installation limits")
+options = root.find("options")
+if options is None:
+    options = ET.SubElement(root, "options")
+# Rosetta would make an arm64 Mac look like an Intel Mac, so ask the system.
+options.set("hostArchitectures", "x86_64,arm64")
+versions = ET.SubElement(root, "allowed-os-versions")
+ET.SubElement(versions, "os-version", {"min": minimum_version})
+ET.SubElement(root, "installation-check", {"script": "isIntelMac()"})
+ET.SubElement(root, "script").text = """
+function isIntelMac() {
+  if (system.sysctl('hw.optional.arm64') != 1) return true;
+  my.result.type = 'Fatal';
+  my.result.title = 'This package is for Intel Macs';
+  my.result.message = 'Download the CrownOS Installer for Apple silicon.';
+  return false;
+}
+"""
+tree.write(path, encoding="utf-8", xml_declaration=True)
+PY

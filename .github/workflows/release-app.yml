@@ -1,0 +1,257 @@
+# The signed and notarized CrownOS Installer packages, one for Apple silicon and
+# one for Intel Macs. macOS/docs/release.md describes the setup, the artifacts
+# and the file names.
+#
+# A tag v<version> also publishes the GitHub release. A manual run only makes
+# the artifacts. Nothing here falls back to an ad hoc signature: a missing
+# secret or variable stops the run. The CrownUI launcher is in the packages only
+# when the variable CROWNOS_LAUNCHER_SOURCES pins its sources.
+name: Release CrownOS Installer
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version X.Y.Z of the packages
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-app
+  cancel-in-progress: false
+
+jobs:
+  # A separate job, so no build script of the launcher runs beside a secret.
+  launcher:
+    if: vars.CROWNOS_LAUNCHER_SOURCES != ''
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      CROWNOS_CATALOG_PUBLIC_KEY: ${{ vars.CROWNOS_CATALOG_PUBLIC_KEY }}
+      IMPELLER_CACHE_DIR: ${{ github.workspace }}/impeller
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get the pinned sources
+        env:
+          INSTALL_COMMON_REF: ${{ vars.CROWNOS_INSTALL_COMMON_REF }}
+          LAUNCHER_SOURCES: ${{ vars.CROWNOS_LAUNCHER_SOURCES }}
+          SOURCES_TOKEN: ${{ secrets.CROWNOS_SOURCES_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          [[ $(jq -r '."crownos-install-common"' <<<"$LAUNCHER_SOURCES") == "$INSTALL_COMMON_REF" ]] || { echo "::error::the launcher and the Swift apps must use the same crownos-install-common commit"; exit 1; }
+          authorization=$(printf 'x-access-token:%s' "$SOURCES_TOKEN" | base64)
+          echo "::add-mask::$authorization"
+          for repository in migration-assistant crownos-install-common crownui crownos-config crownos-ipc crownos-protocols crownos-voice; do
+            commit=$(jq -er --arg repository "$repository" '.[$repository] | select(test("^[0-9a-f]{40}$"))' <<<"$LAUNCHER_SOURCES") || { echo "::error::CROWNOS_LAUNCHER_SOURCES has no full commit for $repository"; exit 1; }
+            git init --quiet "$repository"
+            git -C "$repository" -c http.extraHeader="Authorization: Basic $authorization" fetch --quiet --no-tags --depth=1 "https://github.com/Crown-OS/$repository.git" "$commit"
+            git -C "$repository" checkout --quiet --detach "$commit"
+          done
+
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+          RUSTFLAGS: -C link-arg=-Wl,-headerpad_max_install_names
+        run: |
+          set -euo pipefail
+          (cd crownui && rustup toolchain install)
+          RUSTUP_TOOLCHAIN=$(cd crownui && rustup show active-toolchain | cut -d' ' -f1)
+          export RUSTUP_TOOLCHAIN
+          targets=(aarch64-apple-darwin x86_64-apple-darwin)
+          rustup target add "${targets[@]}"
+          python3 crownui/scripts/verify-sdk.py "${targets[@]}"
+          cd migration-assistant
+          cargo test --locked -p migration-distribution
+          for target in "${targets[@]}"; do
+            cargo build --release --locked -p migration-assistant --target "$target"
+          done
+          cd ..
+          # The check after the build also compares the extracted libraries.
+          python3 crownui/scripts/verify-sdk.py "${targets[@]}"
+          for pair in aarch64-apple-darwin:darwin_arm64 x86_64-apple-darwin:darwin_x64; do
+            target=${pair%%:*}
+            mkdir -p "launcher/$target"
+            cp "migration-assistant/target/$target/release/migration-assistant" "$IMPELLER_CACHE_DIR/${pair#*:}/lib/libimpeller.dylib" "launcher/$target/"
+          done
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: crownos-launcher-unsigned
+          path: launcher/
+          if-no-files-found: error
+          retention-days: 1
+
+  packages:
+    needs: launcher
+    if: ${{ !cancelled() && (needs.launcher.result == 'success' || needs.launcher.result == 'skipped') }}
+    # The secrets are in this environment. Give it required reviewers.
+    environment: apple-signing
+    runs-on: macos-26
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.inputs.outputs.version }}
+      artifact-id: ${{ steps.packages.outputs.artifact-id }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      AURORA_SIGNING_KEYCHAIN_TIMEOUT: "7200"
+      CROWNOS_CATALOG_PUBLIC_KEY: ${{ vars.CROWNOS_CATALOG_PUBLIC_KEY }}
+      INSTALL_COMMON_REF: ${{ vars.CROWNOS_INSTALL_COMMON_REF }}
+      INSTALL_FFI_VERSION: 0.1.0
+      LAUNCHER_SOURCES: ${{ vars.CROWNOS_LAUNCHER_SOURCES }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: macOS
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - name: Check the release inputs
+        id: inputs
+        env:
+          REQUESTED_VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=${REQUESTED_VERSION#v}
+          [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::the version must be X.Y.Z"; exit 1; }
+          [[ $CROWNOS_CATALOG_PUBLIC_KEY =~ ^[0-9a-f]{64}$ ]] || { echo "::error::the variable CROWNOS_CATALOG_PUBLIC_KEY must be 64 lowercase hex digits"; exit 1; }
+          [[ $INSTALL_COMMON_REF =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the variable CROWNOS_INSTALL_COMMON_REF must be a full commit"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: Crown-OS/crownos-install-common
+          ref: ${{ vars.CROWNOS_INSTALL_COMMON_REF }}
+          token: ${{ secrets.CROWNOS_SOURCES_TOKEN || github.token }}
+          path: install-common
+          persist-credentials: false
+
+      - name: Build the catalog verifier
+        working-directory: install-common
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/install-ffi
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+        run: |
+          set -euo pipefail
+          [[ $(cargo pkgid -p install-ffi) == *[@#]"$INSTALL_FFI_VERSION" ]] || { echo "::error::install-ffi is not $INSTALL_FFI_VERSION"; exit 1; }
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            rustup target add "$target"
+            cargo build --release --locked -p install-ffi --target "$target"
+          done
+
+      - name: Test
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet cryptography==46.0.3
+          xcrun swift test --package-path DistributionCatalog
+          xcrun swift test --package-path IntelMac
+          xcrun swift test
+          "$RUNNER_TEMP/python/bin/python" test/distribution-catalog-ffi.py \
+            "$RUNNER_TEMP/install-ffi/aarch64-apple-darwin/release" "$RUNNER_TEMP/catalog-ffi"
+
+      - name: App icon and Recovery template
+        run: |
+          set -euo pipefail
+          iconutil -c icns Packaging/CrownOSBranding/CrownOSInstaller.iconset -o Packaging/AuroraInstaller.icns
+          bash Recovery/build-app.sh recovery "$RUNNER_TEMP/recovery-template"
+
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16
+        if: needs.launcher.result == 'success'
+        with:
+          name: crownos-launcher-unsigned
+          path: ${{ runner.temp }}/launcher
+
+      - name: Sign, notarize and package
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_INSTALLER_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_P12_BASE64 }}
+          APPLE_INSTALLER_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_PASSWORD }}
+          APPLE_INSTALLER_SIGNING_IDENTITY: ${{ secrets.APPLE_INSTALLER_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          AURORA_APP_VERSION: ${{ steps.inputs.outputs.version }}
+          CROWNOS_LAUNCHER_DIR: ${{ needs.launcher.result == 'success' && format('{0}/launcher', runner.temp) || '' }}
+        run: |
+          set -euo pipefail
+          : "${APPLE_INSTALLER_CERTIFICATE_P12_BASE64:?the release needs the Developer ID Installer certificate}"
+          source Packaging/identity.conf
+          mkdir -p "$RUNNER_TEMP/evidence"
+          bash Packaging/with-apple-signing.sh bash Packaging/with-apple-notary.sh \
+            bash Packaging/crownos/package-release.sh "$RUNNER_TEMP/install-ffi" \
+            "$RUNNER_TEMP/recovery-template/$INSTALLER_APP_NAME.app" "$RUNNER_TEMP/packages" 2>&1 \
+            | tee "$RUNNER_TEMP/evidence/packaging.log"
+          [[ -z $(find "$RUNNER_TEMP" -maxdepth 1 -type d \( -name 'aurora-signing.*' -o -name 'aurora-notary.*' \) -print) ]]
+
+      - name: Describe the packages
+        env:
+          VERSION: ${{ steps.inputs.outputs.version }}
+        run: |
+          set -euo pipefail
+          { sw_vers; xcodebuild -version; xcrun swift --version; rustc --version; } > "$RUNNER_TEMP/evidence/toolchain.txt"
+          cd "$RUNNER_TEMP/packages"
+          jq -n --arg version "$VERSION" --arg commit "$GITHUB_SHA" --arg run_id "$GITHUB_RUN_ID" \
+            --arg install_common_commit "$INSTALL_COMMON_REF" --arg install_ffi_version "$INSTALL_FFI_VERSION" \
+            --arg catalog_public_key "$CROWNOS_CATALOG_PUBLIC_KEY" \
+            --argjson launcher_sources "${LAUNCHER_SOURCES:-null}" '$ARGS.named' > build.json
+          shasum -a 256 -- *.pkg build.json > SHA256SUMS
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        id: packages
+        with:
+          name: crownos-mac-installers
+          path: ${{ runner.temp }}/packages/
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: crownos-mac-installers-evidence
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 30
+
+      - name: Show the artifact ID
+        env:
+          ARTIFACT_ID: ${{ steps.packages.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.packages.outputs.artifact-digest }}
+        run: printf 'Run %s, artifact crownos-mac-installers, ID %s, SHA-256 %s\n' "$GITHUB_RUN_ID" "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    if: ${{ !cancelled() && needs.packages.result == 'success' && github.event_name == 'push' }}
+    needs: packages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16
+        with:
+          artifact-ids: ${{ needs.packages.outputs.artifact-id }}
+          path: packages
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.packages.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd packages
+          sha256sum --check --strict SHA256SUMS
+          # The fixed name of the Apple silicon package, for releases/latest/download.
+          cp "CrownOS-Installer-$VERSION-apple-silicon.pkg" CrownOS-Installer.pkg
+          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "CrownOS Installer $VERSION" \
+            --notes "Signed and notarized. Use the apple-silicon package on a Mac with an M-series chip and the mac-intel package on an Intel Mac. The installer stops on a Mac model that the signed CrownOS catalog does not list."

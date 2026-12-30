@@ -62,6 +62,9 @@ write_distribution "$distribution"
 if bash "$add_must_close" "$distribution" "invalid.aurora.other.pkg" "$INSTALLER_APP_IDENTIFIER" 2>"$test_tmp/log"; then
   fail "add-must-close refuses a distribution without the named package"
 fi
+bash "$add_must_close" "$distribution" "$INSTALLER_PKG_IDENTIFIER" "$INSTALLER_APP_IDENTIFIER" \
+  "$INSTALLER_LAUNCHER_APP_IDENTIFIER" || fail "add-must-close accepts two apps"
+[[ $(grep -o '<app id=' "$distribution" | wc -l) -eq 2 ]] || fail "the installer and the launcher must close"
 printf '<plist/>\n' >"$test_tmp/other.xml"
 if bash "$add_must_close" "$test_tmp/other.xml" "$INSTALLER_PKG_IDENTIFIER" "$INSTALLER_APP_IDENTIFIER" 2>"$test_tmp/log"; then
   fail "add-must-close refuses a file that is not a distribution"

@@ -81,6 +81,19 @@ run_removal "$legacy" 2>"$test_tmp/log" || fail "an absent legacy app is not an 
 [[ ! -s $test_tmp/log ]] || fail "an absent legacy app logs nothing" "$(cat "$test_tmp/log")"
 pass "an absent legacy app is a no-op"
 
+# The part that chooses the app to open, in a disposable Applications directory.
+sed -n '/^LAUNCHER=/,/^\[\[ ! -d "$LAUNCHER"/p' "$postinstall" | sed "s|/Applications|$test_tmp/open|" >"$test_tmp/choose.sh"
+[[ $(wc -l <"$test_tmp/choose.sh") -eq 2 ]] || fail "postinstall chooses the app to open"
+app_to_open() (
+  APP=swift
+  source "$test_tmp/choose.sh"
+  printf '%s\n' "$APP"
+)
+[[ $(app_to_open) == swift ]] || fail "a package without the launcher opens the installer app"
+mkdir -p "$test_tmp/open/$INSTALLER_LAUNCHER_APP_NAME.app"
+[[ $(app_to_open) == "$test_tmp/open/$INSTALLER_LAUNCHER_APP_NAME.app" ]] || fail "a package with the launcher opens it"
+pass "postinstall opens the launcher only when it is installed"
+
 # secure_helper, with chown and stat replaced by stubs: chown records its
 # arguments (or fails when the fixture says so), stat reports the owner the
 # fixture names and the file's real mode.
